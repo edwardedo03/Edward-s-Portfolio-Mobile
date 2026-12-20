@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:portfolio_mobile/shared/widgets/feature_placeholder_page.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:portfolio_mobile/app/theme/app_colors.dart';
@@ -29,11 +27,6 @@ class ProjectsPage extends ConsumerWidget {
                 fontSize: 26,
                 fontWeight: FontWeight.w700,
               ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Kelola semua project portfolio lu.',
-              style: TextStyle(color: AppColors.muted, fontSize: 13),
             ),
             const SizedBox(height: 24),
 

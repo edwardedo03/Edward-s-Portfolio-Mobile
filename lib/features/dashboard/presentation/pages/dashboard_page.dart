@@ -52,8 +52,8 @@ class _DashboardPageState extends State<DashboardPage> {
             label: 'Projects',
           ),
           NavigationDestination(
-            icon: Icon(Icons.workspaces_outline),
-            selectedIcon: Icon(Icons.workspaces_rounded),
+            icon: Icon(Icons.workspace_premium_outlined),
+            selectedIcon: Icon(Icons.workspace_premium_rounded),
             label: 'Certificates',
           ),
           NavigationDestination(
