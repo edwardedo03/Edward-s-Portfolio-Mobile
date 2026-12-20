@@ -14,101 +14,162 @@ class ProjectsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final projectsAsync = ref.watch(projectsProvider);
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Projects',
-              style: TextStyle(
-                color: AppColors.foreground,
-                fontSize: 26,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            Expanded(
-              child: projectsAsync.when(
-                loading: () => const Center(
-                  child: CircularProgressIndicator(color: AppColors.primary),
+    return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () {},
+        backgroundColor: AppColors.foreground,
+        foregroundColor: AppColors.surface,
+        elevation: 2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        icon: const Icon(Icons.add_rounded, size: 24),
+        label: const Text('Add Project'),
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Projects',
+                style: TextStyle(
+                  color: AppColors.foreground,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
                 ),
+              ),
 
-                error: (error, stackTrace) => Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.cloud_off_outlined,
-                        size: 42,
-                        color: AppColors.subtle,
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Gagal memuat project',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.foreground,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Periksa koneksi ke backend.',
-                        style: TextStyle(color: AppColors.muted, fontSize: 12),
-                      ),
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        onPressed: () {
-                          ref.invalidate(projectsProvider);
-                        },
-                        child: const Text('Coba lagi'),
-                      ),
-                    ],
+              const SizedBox(height: 18),
+
+              SearchBar(
+                constraints: const BoxConstraints(minHeight: 40, maxHeight: 40),
+                hintText: 'Find projects...',
+                leading: const Icon(Icons.search),
+                elevation: const WidgetStatePropertyAll(0.5),
+                backgroundColor: WidgetStatePropertyAll(AppColors.soft),
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 16),
+                ),
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
                   ),
                 ),
-
-                data: (projects) {
-                  return RefreshIndicator(
-                    color: AppColors.primary,
-                    onRefresh: () async {
-                      await ref.refresh(projectsProvider.future);
-                    },
-                    child: projects.isEmpty
-                        ? ListView(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            children: const [
-                              SizedBox(height: 120),
-                              Icon(
-                                Icons.folder_open_outlined,
-                                size: 48,
-                                color: AppColors.subtle,
-                              ),
-                              SizedBox(height: 12),
-                              Center(
-                                child: Text(
-                                  'Belum ada project.',
-                                  style: TextStyle(color: AppColors.muted),
-                                ),
-                              ),
-                            ],
-                          )
-                        : ListView.separated(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.only(bottom: 24),
-                            itemCount: projects.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 14),
-                            itemBuilder: (context, index) {
-                              return _ProjectCard(project: projects[index]);
-                            },
-                          ),
-                  );
-                },
+                onChanged: (value) {},
               ),
-            ),
-          ],
+
+              const SizedBox(height: 18),
+
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: 5),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '3 Proyek',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                    Text(
+                      'Sorted from newest',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              Expanded(
+                child: projectsAsync.when(
+                  loading: () => const Center(
+                    child: CircularProgressIndicator(color: AppColors.primary),
+                  ),
+
+                  error: (error, stackTrace) => Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.cloud_off_outlined,
+                          size: 42,
+                          color: AppColors.subtle,
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Gagal memuat project',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.foreground,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Periksa koneksi ke backend.',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: () {
+                            ref.invalidate(projectsProvider);
+                          },
+                          child: const Text('Coba lagi'),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  data: (projects) {
+                    return RefreshIndicator(
+                      color: AppColors.primary,
+                      onRefresh: () async {
+                        await ref.refresh(projectsProvider.future);
+                      },
+                      child: projects.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: const [
+                                SizedBox(height: 120),
+                                Icon(
+                                  Icons.folder_open_outlined,
+                                  size: 48,
+                                  color: AppColors.subtle,
+                                ),
+                                SizedBox(height: 12),
+                                Center(
+                                  child: Text(
+                                    'Belum ada project.',
+                                    style: TextStyle(color: AppColors.muted),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.only(bottom: 24),
+                              itemCount: projects.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 10),
+                              itemBuilder: (context, index) {
+                                return _ProjectCard(project: projects[index]);
+                              },
+                            ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -129,7 +190,13 @@ class _ProjectCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.1),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -138,9 +205,10 @@ class _ProjectCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             child: SizedBox(
               width: 100,
-              height: 105,
+              height: 100,
               child: imageUrl != null
                   ? CachedNetworkImage(
+                      // kalo ada isinya (ada imagenya)
                       imageUrl: imageUrl,
                       fit: BoxFit.cover,
                       placeholder: (_, _) => const ColoredBox(
@@ -158,6 +226,7 @@ class _ProjectCard extends StatelessWidget {
                       ),
                     )
                   : const ColoredBox(
+                      // kalo ga ada imagenya
                       color: AppColors.soft,
                       child: Icon(
                         Icons.image_outlined,
@@ -167,49 +236,73 @@ class _ProjectCard extends StatelessWidget {
                     ),
             ),
           ),
+
           const SizedBox(width: 14),
 
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  project.category ?? 'Uncategorized',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppColors.primaryDark,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 100),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            project.projectName ?? 'Untitled Project',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              color: AppColors.foreground,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Icon(Icons.more_vert_rounded, size: 18),
+                        ],
+                      ),
+
+                      const SizedBox(height: 4),
+
+                      Text(
+                        project.category ?? 'Uncategorized',
+                        // kalo ga ada category, maka Uncategorized
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: AppColors.primaryDark,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+
+                      const SizedBox(height: 4),
+
+                      Text(
+                        project.description ?? 'Tidak ada deskripsi.',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          height: 1.5,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  project.projectName ?? 'Untitled Project',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    color: AppColors.foreground,
-                    fontWeight: FontWeight.w700,
+
+                  Text(
+                    _formatProjectDate(project.startDate),
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.subtle,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 7),
-                Text(
-                  project.description ?? 'Tidak ada deskripsi.',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    height: 1.5,
-                    color: AppColors.muted,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  _formatProjectDate(project.startDate),
-                  style: const TextStyle(fontSize: 10, color: AppColors.subtle),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

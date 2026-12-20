@@ -199,7 +199,7 @@ class DashboardHomePage extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: AppColors.foreground,
                 borderRadius: BorderRadius.circular(16),
                 boxShadow: [
                   BoxShadow(
@@ -236,13 +236,17 @@ class DashboardHomePage extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
+                          color: AppColors.surface,
                         ),
                       ),
                       Container(
                         width: 130,
                         child: Text(
                           'Mahasiswa Sistem - Informasi Atma Jaya',
-                          style: TextStyle(fontSize: 12),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.surface,
+                          ),
                         ),
                       ),
                     ],
@@ -257,6 +261,7 @@ class DashboardHomePage extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
+                          color: AppColors.soft
                       ),
                     ),
                   ),
