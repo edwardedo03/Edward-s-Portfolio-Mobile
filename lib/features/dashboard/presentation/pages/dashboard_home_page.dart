@@ -17,24 +17,36 @@ class DashboardHomePage extends StatelessWidget {
           children: [
             // App header
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        "EDWARD'S ADMIN",
-                        style: TextStyle(
-                          color: AppColors.primaryDark,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.5,
+                      Container(
+                        margin: EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          "MINGGU, 20 DESEMBER 2026",
+                          style: TextStyle(
+                            color: AppColors.primaryDark,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.01,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 5),
-                      const Text(
-                        'Portfolio Management',
-                        style: TextStyle(color: AppColors.muted, fontSize: 12),
+                      Container(
+                        width: 200,
+                        child: const Text(
+                          'Selamat Pagi, Edward.',
+                          maxLines: 2,
+                          style: TextStyle(
+                            color: AppColors.foreground,
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            height: 1,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -43,7 +55,7 @@ class DashboardHomePage extends StatelessWidget {
                   radius: 23,
                   backgroundColor: AppColors.soft,
                   child: const Text(
-                    'E',
+                    'EH',
                     style: TextStyle(
                       color: AppColors.primaryDark,
                       fontWeight: FontWeight.bold,
@@ -54,107 +66,69 @@ class DashboardHomePage extends StatelessWidget {
               ],
             ),
 
-            const SizedBox(height: 32),
-
-            // Greeting
-            const Text(
-              'Selamat datang kembali,',
-              style: TextStyle(color: AppColors.muted, fontSize: 14),
-            ),
-            const SizedBox(height: 5),
-            const Text(
-              'Edward 👋',
-              style: TextStyle(
-                color: AppColors.foreground,
-                fontSize: 28,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.8,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Kelola konten portfolio lu dari sini.',
-              style: TextStyle(color: AppColors.muted, fontSize: 13),
-            ),
-
-            const SizedBox(height: 28),
-
-            // Overview
-            const Text(
-              'Overview',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: AppColors.foreground,
-              ),
-            ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 20),
 
             Row(
               children: const [
                 Expanded(
                   child: _OverviewCard(
-                    title: 'Total Proyek',
-                    value: '—',
+                    title: 'Projects',
+                    value: '0',
                     icon: Icons.folder_outlined,
+                    backgroundColor: AppColors.foreground,
+                    iconColor: AppColors.surface,
+                    textColor: AppColors.surface,
                   ),
                 ),
                 SizedBox(width: 12),
                 Expanded(
                   child: _OverviewCard(
-                    title: 'Sertifikat',
-                    value: '—',
+                    title: 'Certificates',
+                    value: '0',
                     icon: Icons.workspace_premium_outlined,
                   ),
                 ),
               ],
             ),
 
-            const SizedBox(height: 30),
-
-            // Quick actions
-            const Text(
-              'Kelola Konten',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: AppColors.foreground,
-              ),
-            ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 18),
 
             Row(
               children: [
                 Expanded(
+                  flex: 7,
                   child: _QuickActionCard(
-                    title: 'Projects',
-                    subtitle: 'Kelola proyek',
-                    icon: Icons.folder_open_outlined,
+                    title: ' Add Projects',
+                    icon: Icons.add,
                     onTap: () => onNavigate(1),
+                    backgroundColor: AppColors.foreground,
+                    iconColor: AppColors.surface,
+                    textColor: AppColors.surface,
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
+                  flex: 6,
                   child: _QuickActionCard(
                     title: 'Certificates',
-                    subtitle: 'Kelola sertifikat',
-                    icon: Icons.workspace_premium_outlined,
+                    icon: Icons.add,
                     onTap: () => onNavigate(2),
                   ),
                 ),
               ],
             ),
 
-            const SizedBox(height: 30),
+            const SizedBox(height: 12),
 
             // Recent content
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              // crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 const Text(
-                  'Konten Terbaru',
+                  'New Projects',
                   style: TextStyle(
-                    fontSize: 17,
+                    fontSize: 20,
                     fontWeight: FontWeight.w700,
                     color: AppColors.foreground,
                   ),
@@ -162,17 +136,18 @@ class DashboardHomePage extends StatelessWidget {
                 TextButton(
                   onPressed: () => onNavigate(1),
                   child: const Text(
-                    'Lihat proyek',
+                    'View All',
                     style: TextStyle(
                       color: AppColors.primaryDark,
                       fontSize: 12,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
               ],
             ),
 
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
 
             Container(
               width: double.infinity,
@@ -180,7 +155,13 @@ class DashboardHomePage extends StatelessWidget {
               decoration: BoxDecoration(
                 color: AppColors.surface,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.3),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
               child: const Column(
                 children: [
@@ -211,6 +192,77 @@ class DashboardHomePage extends StatelessWidget {
                 ],
               ),
             ),
+
+            const SizedBox(height: 18),
+
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.3),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  CircleAvatar(
+                    radius: 23,
+                    backgroundColor: AppColors.soft,
+                    child: Text(
+                      'EH',
+                      style: TextStyle(
+                        color: AppColors.primaryDark,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(width: 12),
+
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Edward Hutauruk',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Container(
+                        width: 130,
+                        child: Text(
+                          'Mahasiswa Sistem - Informasi Atma Jaya',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(width: 16),
+
+                  TextButton(
+                    onPressed: () => onNavigate(3),
+                    child: Text(
+                      'Kelola',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -218,45 +270,60 @@ class DashboardHomePage extends StatelessWidget {
   }
 }
 
+// card
+
 class _OverviewCard extends StatelessWidget {
   final String title;
   final String value;
   final IconData icon;
+  final Color? backgroundColor;
+  final Color? iconColor;
+  final Color? textColor;
 
   const _OverviewCard({
+    // constructor
     required this.title,
     required this.value,
     required this.icon,
+    this.backgroundColor,
+    this.iconColor,
+    this.textColor,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 22, color: AppColors.primary),
-          const SizedBox(height: 17),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 25,
-              fontWeight: FontWeight.w700,
-              color: AppColors.foreground,
+    return Material(
+      elevation: 4,
+      color: backgroundColor ?? AppColors.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          // isi container
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 22, color: iconColor ?? AppColors.primary), // icon
+            const SizedBox(height: 17), // space
+            Text(
+              // text
+              value,
+              style: TextStyle(
+                fontSize: 25,
+                fontWeight: FontWeight.w700,
+                color: textColor ?? AppColors.foreground,
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            title,
-            style: const TextStyle(fontSize: 12, color: AppColors.muted),
-          ),
-        ],
+            const SizedBox(height: 4), // space
+            Text(
+              // text
+              title,
+              style: TextStyle(
+                fontSize: 12,
+                color: textColor ?? AppColors.muted,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -264,48 +331,45 @@ class _OverviewCard extends StatelessWidget {
 
 class _QuickActionCard extends StatelessWidget {
   final String title;
-  final String subtitle;
   final IconData icon;
   final VoidCallback onTap;
+  final Color? backgroundColor;
+  final Color? iconColor;
+  final Color? textColor;
 
   const _QuickActionCard({
     required this.title,
-    required this.subtitle,
     required this.icon,
     required this.onTap,
+    this.backgroundColor,
+    this.iconColor,
+    this.textColor,
   });
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.surface,
+      elevation: 4,
+      color: backgroundColor ?? AppColors.surface,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 25, color: AppColors.primary),
-              const SizedBox(height: 15),
+              Icon(icon, size: 25, color: iconColor ?? AppColors.primary),
+              const SizedBox(width: 4),
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.foreground,
+                  color: textColor ?? AppColors.foreground,
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
               ),
             ],
           ),
