@@ -4,7 +4,7 @@ import 'package:portfolio_mobile/core/network/api_client.dart';
 import 'package:portfolio_mobile/features/projects/data/models/project.dart';
 import 'package:portfolio_mobile/features/projects/data/repositories/projects_repository.dart';
 
-// intinya provider ini cuma jalur antara api client dengan projects repository
+// intinya providers ini cuma jalur antara api client dengan projects repository
 
 final projectsRepositoryProvider = Provider<ProjectsRepository>((ref) {
   final dio = ref.watch(dioProvider); // ambil dio
@@ -15,7 +15,7 @@ final projectsRepositoryProvider = Provider<ProjectsRepository>((ref) {
 // ref adalah alat komunikasi yang diberikan Riverpod kepada Provider.
 
 final projectsProvider = FutureProvider<List<Project>>((ref) async {
-  final repository = ref.watch(projectsRepositoryProvider); // ambil objek hasil dari provider yang pertama, baris ini sama aja kayak final repository = ProjectRepository(dio)
+  final repository = ref.watch(projectsRepositoryProvider); // ambil objek hasil dari providers yang pertama, baris ini sama aja kayak final repository = ProjectRepository(dio)
 
   return repository.getProjects(); // sehingga setelah punya objek yang di isi koneksi dio, kita bisa panggil get, dll
 });

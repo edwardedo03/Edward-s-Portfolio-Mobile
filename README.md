@@ -2,7 +2,7 @@
 
 Aplikasi Flutter internal untuk melihat dan nantinya mengelola konten portfolio Edward. Aplikasi memakai NestJS REST API sebagai perantara ke PostgreSQL melalui Prisma dan ke Supabase Storage untuk file gambar. Website portfolio Next.js memakai backend yang sama untuk menampilkan konten.
 
-> **Status berdasarkan source saat ini:** aplikasi masih berupa dashboard awal. Integrasi Flutter yang aktif hanya mengambil dan menampilkan daftar Projects. Halaman Login, CRUD, upload gambar, logout, serta pengambilan data Certificates dan Personal Data belum terhubung dari Flutter.
+> **Status berdasarkan source saat ini:** aplikasi memiliki Login UI, request login, penyimpanan access token, pemeriksaan token saat startup, dan Dio interceptor. Projects juga dapat dibaca dari API. Login belum diverifikasi end-to-end dalam perubahan dokumentasi ini; UI logout, penanganan sesi/token kedaluwarsa, CRUD, upload gambar, Certificates, dan Personal Data belum terhubung sepenuhnya.
 
 ## Daftar Isi
 
@@ -15,7 +15,7 @@ Aplikasi Flutter internal untuk melihat dan nantinya mengelola konten portfolio 
 7. [UI Theme](#7-ui-theme)
 8. [Application Architecture](#8-application-architecture)
 9. [API Integration](#9-api-integration)
-10. [Authentication](#10-authentication)
+10. [Authentication Architecture](#10-authentication-architecture)
 11. [Features](#11-features)
 12. [Android Device Configuration](#12-android-device-configuration)
 13. [Running the Application](#13-running-the-application)
@@ -52,11 +52,11 @@ Fitur yang direncanakan mencakup login admin, dashboard, pengelolaan Projects, C
 | Flutter | Framework untuk UI aplikasi mobile | Digunakan |
 | Dart | Bahasa pemrograman Flutter | Digunakan |
 | Material 3 | Komponen dan sistem tema UI | Digunakan |
-| Riverpod (flutter_riverpod) | Dependency injection dan state async untuk Projects | Digunakan |
-| Dio | HTTP client; saat ini untuk `GET /api/projects` | Digunakan |
+| Riverpod (flutter_riverpod) | Dependency injection dan state async untuk Projects serta Authentication | Digunakan |
+| Dio | HTTP client untuk login dan request Projects | Digunakan |
 | Cached Network Image | Menampilkan thumbnail project dari URL dengan cache | Digunakan |
 | GoRouter | Routing deklaratif | Dependency tercantum, belum dipakai; navigasi sekarang memakai `NavigationBar` dan `IndexedStack` |
-| Flutter Secure Storage | Penyimpanan token secara aman | Dependency tercantum, belum dipakai |
+| Flutter Secure Storage | Penyimpanan access token | Dipakai oleh `TokenStorage` |
 | Image Picker | Memilih gambar dari perangkat | Dependency tercantum, belum dipakai |
 | Intl | Format tanggal/angka | Dependency tercantum, belum dipakai; tanggal project diformat manual |
 
@@ -156,7 +156,7 @@ lib/
 │   │   ├── data/repositories/projects_repository.dart
 │   │   └── presentation/
 │   │       ├── pages/projects_page.dart
-│   │       └── provider/projects_provider.dart
+│   │       └── providers/projects_provider.dart
 │   ├── certificates/presentation/pages/certificates_page.dart
 │   └── personal_data/presentation/pages/personal_data_page.dart
 └── shared/widgets/feature_placeholder_page.dart
@@ -217,7 +217,7 @@ Pada perangkat fisik, alamat tersebut bisa bekerja untuk development jika ADB Re
 
 `api_client.dart` menyediakan satu instance Dio melalui `dioProvider`. Konfigurasinya memakai `AppConfig.apiBaseUrl`, timeout connect 10 detik, receive 15 detik, send 15 detik, dan header default `Accept: application/json`.
 
-Timeout membatasi waktu menunggu koneksi, response, dan pengiriman request. Saat ini tidak ada interceptor, header Authorization, atau pemetaan error terpusat. Pemisahan client dari UI membuat konfigurasi HTTP digunakan bersama; halaman tidak perlu tahu cara membuat Dio. Jika autentikasi diimplementasikan, token perlu ditambahkan ke request sesuai kebutuhan backend.
+Timeout membatasi waktu menunggu koneksi, response, dan pengiriman request. Dio juga memiliki interceptor `onRequest` yang membaca access token dan menambahkan header Authorization bila token tersedia; belum ada pemetaan error terpusat atau penanganan interceptor `onError` untuk 401. Pemisahan client dari UI membuat konfigurasi HTTP dan penambahan token digunakan bersama; rincian interceptor ada di [Authentication Architecture](#12-dio-interceptor).
 
 ### 8.3 Model
 
@@ -299,7 +299,7 @@ Kalau fitur lain kelak memakai Dio, Provider ini bisa menjadi sumber client bers
 
 #### B. `projectsRepositoryProvider`: menyediakan Repository
 
-Kode aktual dari `lib/features/projects/presentation/provider/projects_provider.dart`:
+Kode aktual dari `lib/features/projects/presentation/providers/projects_provider.dart`:
 
 ~~~dart
 final projectsRepositoryProvider = Provider<ProjectsRepository>((ref) {
@@ -511,7 +511,7 @@ Route berikut diperiksa pada controller NestJS. Kolom Flutter menjelaskan integr
 
 | Method | Endpoint | Akses backend | Pemakaian Flutter saat ini |
 |---|---|---|---|
-| POST | `/api/auth/login` | Publik, rate limit 5 request/menit | Belum dipanggil |
+| POST | `/api/auth/login` | Publik, rate limit 5 request/menit | Dipanggil oleh `AuthRepository` (belum diverifikasi end-to-end di sini) |
 | GET | `/api/projects` | Publik | Dipakai untuk daftar Projects |
 | GET | `/api/projects/:id` | Publik | Belum dipanggil |
 | POST | `/api/projects` | JWT | Belum dipanggil |
@@ -551,15 +551,591 @@ Contoh body login yang diterima backend:
 { "email": "admin@example.com", "password": "password" }
 ~~~
 
-Route write yang memakai JWT memerlukan header `Authorization: Bearer <access_token>`. Backend memvalidasi DTO dan mengembalikan status error melalui mekanisme exception NestJS. Dio saat ini meneruskan error request; halaman Projects menampilkan pesan umum dan tombol coba lagi, belum mengurai status/error API secara rinci.
+Route write yang memakai JWT memerlukan header `Authorization: Bearer <access_token>`. Backend memvalidasi DTO dan mengembalikan status error melalui mekanisme exception NestJS. Pada login, `LoginScreen` memetakan beberapa jenis error Dio menjadi pesan untuk pengguna; interceptor Dio belum memiliki penanganan response 401 terpusat.
 
-## 10. Authentication
+## 10. Authentication Architecture
 
-Backend sudah menyediakan `POST /api/auth/login`. Ia mencari admin berdasarkan email, memverifikasi password hash Argon2, lalu mengembalikan JWT dengan `accessToken`, `tokenType`, dan `expiresIn`. Endpoint login dibatasi 5 request per 60 detik. Endpoint mutasi Projects, Certificates, Personal Data, dan gambar dilindungi `JwtAuthGuard`; route GET yang tercantum bersifat publik pada controller saat ini.
+### 1. Overview
 
-Alur login yang dituju adalah: admin mengisi email/password di Login Page, aplikasi memanggil endpoint login, backend memvalidasi kredensial, lalu token disimpan dengan secure storage dan dilampirkan Dio sebagai `Authorization: Bearer ...`. **Alur tersebut belum diimplementasikan di Flutter.** Saat ini tidak ada `LoginPage`, `AuthRepository`, `TokenStorage`, `authProvider`, `AuthGate`, interceptor token, atau logout. Aplikasi langsung membuka `DashboardPage` dari `MaterialApp`.
+Dashboard admin berisi tindakan yang mengubah data portfolio. Login dipakai untuk memastikan siapa admin yang meminta perubahan. NestJS menerima kredensial melalui `POST /api/auth/login`, mencari admin berdasarkan email, memeriksa password terhadap hash Argon2, lalu mengembalikan JWT access token jika cocok. Flutter menyimpan token melalui `flutter_secure_storage`; Dio membaca token itu dan menambahkannya pada request yang memerlukan autentikasi.
 
-Secure storage dirancang menyimpan token pada penyimpanan terlindungi platform agar nilainya tidak hanya hidup selama proses aplikasi. Variabel biasa hilang saat aplikasi ditutup dan bukan penyimpanan persisten yang sesuai untuk kredensial. Karena package `flutter_secure_storage` belum dipakai, README ini tidak mengklaim token sudah disimpan aman atau diperiksa ulang saat aplikasi dibuka. Refresh token juga tidak ditemukan pada kontrak login yang diperiksa.
+Kode login Flutter sudah tersedia, tetapi status ketersediaan kode bukan bukti bahwa seluruh alurnya telah diuji end-to-end. Status tiap bagian dijelaskan pada [Implementation Status](#15-implementation-status).
+
+~~~mermaid
+flowchart TD
+    A[Admin] --> B[LoginPage: form]
+    B -->|callback onLogin| C[LoginScreen]
+    C -->|login(email, password)| D[AuthController]
+    D -->|memanggil login| E[AuthRepository]
+    E -->|POST /api/auth/login| F[Dio]
+    F --> G[NestJS AuthController]
+    G --> H[AuthService: validasi credentials]
+    H -->|accessToken| E
+    E -->|menyimpan token| I[TokenStorage]
+    I --> J[(Flutter Secure Storage)]
+    D -->|hasil dan state| C
+    C -->|pushReplacement aktual| K[DashboardPage]
+    L[AuthGate saat startup] --> M[authSessionProvider]
+    M -->|TokenStorage.hasAccessToken| I
+    M -->|token ada| K
+    M -->|token tidak ada| C
+~~~
+
+Pada startup, `AuthGate` membaca token tersimpan untuk memilih dashboard atau login. Pada login baru, alur aktual berbeda: sesudah Controller mengembalikan sukses, `LoginScreen` langsung mengganti route dengan `DashboardPage`. Ini tidak meminta `AuthGate` memeriksa ulang sesi saat itu. Token tetap sudah disimpan sehingga pemeriksaan startup berikutnya dapat melihatnya.
+
+| Komponen | Tanggung jawab |
+|---|---|
+| `LoginPage` | Menampilkan form dan menerima input email/password. |
+| `LoginScreen` | Menghubungkan tampilan login ke state dan tindakan `AuthController`. |
+| `AuthRepository` | Mengirim request login, membaca token dari response, dan menyimpannya. |
+| `AuthController` | Mengatur proses login/logout beserta state asynchronous-nya. |
+| `AuthGate` | Memilih halaman awal berdasarkan keberadaan token saat sesi diperiksa. |
+| `TokenStorage` | Menyimpan, membaca, memeriksa keberadaan, dan menghapus access token. |
+| Provider | Menyediakan dependency dan state agar bagian aplikasi dapat mengaksesnya. |
+
+Setiap komponen menjawab pertanyaan berbeda: tampilan meminta input, screen menghubungkan UI dan controller, controller mengatur urutan, repository melakukan pekerjaan data, storage menyimpan token, dan AuthGate memilih halaman awal.
+
+### 2. Authentication Components
+
+#### LoginPage: tampilan form
+
+`LoginPage` adalah widget UI `StatefulWidget`. Ia menyimpan keadaan lokal form dan password visibility, tetapi tidak tahu URL API atau cara mengirim HTTP. Pemisahan ini membuat tampilan dapat fokus pada input dan feedback.
+
+- `_emailController` dan `_passwordController` membaca teks dari masing-masing `TextFormField`. Controller ini milik form UI, bukan `AuthController` Riverpod.
+- `_formKey` adalah `GlobalKey<FormState>` yang dipasang pada `Form`. `_handleLogin()` memanggil `validate()` sebelum meneruskan kredensial.
+- Validator email memeriksa apakah input kosong dan cocok dengan pola email sederhana. Validator password hanya memastikan tidak kosong. Validasi backend tetap menjadi batas validasi sebenarnya.
+- Field email menggunakan keyboard email dan menghapus spasi tepi dengan `.trim()` sebelum dikirim. Password tidak di-trim agar karakter yang memang dimasukkan tetap terjaga.
+- Field password memakai `obscureText: _obscurePassword`. Ikon suffix mengubah boolean itu melalui `setState`, sehingga teks dapat ditampilkan/disembunyikan.
+- Saat `isLoading` true, field dan tombol dinonaktifkan; tombol mengganti label dengan `CircularProgressIndicator`.
+- Bila `errorMessage` tersedia dan tidak kosong, halaman menampilkan kotak pesan error.
+- `dispose()` menutup kedua `TextEditingController` ketika widget dibuang agar resource controller tidak tertinggal.
+
+Bagian akhir `_handleLogin()`:
+
+~~~dart
+await widget.onLogin(
+  _emailController.text.trim(),
+  _passwordController.text,
+);
+~~~
+
+`onLogin` adalah function yang diterima LoginPage melalui constructor. LoginPage hanya menjalankannya setelah form lolos validasi; LoginPage tidak perlu mengetahui apakah implementasinya memakai Controller, Repository, atau layanan lain.
+
+#### LoginScreen: penghubung tampilan dan Riverpod
+
+`LoginScreen` bukan halaman login kedua. Ia adalah `ConsumerWidget` yang menyusun satu `LoginPage` sambil menghubungkannya ke Riverpod. Pembagian ini menjaga LoginPage tetap berfokus pada tampilan dan LoginScreen berfokus pada integrasi state serta tindakan.
+
+Implementasi aktual secara ringkas:
+
+~~~dart
+return LoginPage(
+  isLoading: authState.isLoading,
+  errorMessage: errorMessage,
+  onLogin: (email, password) async {
+    final success = await ref
+        .read(authControllerProvider.notifier)
+        .login(email, password);
+
+    if (!success || !context.mounted) return;
+
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const DashboardPage()),
+    );
+  },
+);
+~~~
+
+Loading dan error mengalir dari state Controller menuju props `LoginPage`. Callback mengalir ke arah sebaliknya: ketika pengguna menekan Sign In, LoginPage menjalankan callback yang diberikan LoginScreen.
+
+### 3. AuthRepository
+
+`AuthRepository` menjadi tempat kerja komunikasi data authentication. Ia menerima `Dio` dan `TokenStorage` melalui constructor. Ini berarti client HTTP dan penyimpanan tidak perlu dibuat di dalam method login.
+
+Potongan implementasi aktual:
+
+~~~dart
+final response = await _dio.post(
+  '/api/auth/login',
+  data: {'email': email, 'password': password},
+);
+
+final data = Map<String, dynamic>.from(response.data as Map);
+final token = data['accessToken'] as String?;
+
+if (token == null || token.isEmpty) {
+  throw const FormatException(
+    'Access token tidak ditemukan dalam response.',
+  );
+}
+
+await _tokenStorage.saveAccessToken(token);
+~~~
+
+`POST` digunakan karena login mengirim data kredensial ke server untuk diproses, bukan meminta resource dengan query GET. Body JSON berisi `email` dan `password`. Backend mengembalikan object berisi `accessToken`, `tokenType`, dan `expiresIn`; Flutter mengambil `accessToken`, memeriksa bahwa nilainya tidak kosong, lalu menyimpannya.
+
+Repository tidak mengatur indikator loading dan tidak memilih halaman. Jika request atau parsing gagal, error diteruskan ke Controller lewat mekanisme exception. Controller mengubah state dan LoginScreen menyiapkan pesan UI. `logout()` pada Repository saat ini hanya menghapus token lokal; tidak ada endpoint logout server atau refresh token yang dipakai.
+
+### 4. AuthController
+
+Controller dapat dipahami sebagai **pengatur proses atau tindakan aplikasi**. Pada login, ia menandai proses sedang berjalan, meminta Repository melakukan login, lalu menandai hasil berhasil atau gagal. Ia tidak membuat HTTP request sendiri.
+
+Contoh implementasi aktual:
+
+~~~dart
+Future<bool> login(String email, String password) async {
+  state = const AsyncLoading<void>();
+
+  try {
+    final repository = ref.read(authRepositoryProvider);
+    await repository.login(email, password);
+    state = const AsyncData<void>(null);
+    return true;
+  } catch (error, stackTrace) {
+    state = AsyncError<void>(error, stackTrace);
+    return false;
+  }
+}
+~~~
+
+Baris demi baris:
+
+1. `Future<bool>` berarti function berjalan asynchronous dan kelak memberi hasil boolean.
+2. `state = const AsyncLoading<void>()` memberi tahu consumer bahwa login sedang berlangsung.
+3. `try` memulai bagian yang mungkin gagal.
+4. `ref.read(authRepositoryProvider)` meminta object Repository tanpa berlangganan perubahan nilainya. Controller hanya memerlukan Repository untuk tindakan login ini.
+5. `await repository.login(...)` menunggu request dan penyimpanan token selesai.
+6. Jika berhasil, state berubah menjadi `AsyncData<void>(null)` dan method mengembalikan `true`.
+7. Jika ada error, `catch` menangkap error beserta stack trace, state menjadi `AsyncError<void>`, dan method mengembalikan `false`.
+
+Ada dua cara hasil disampaikan: state `AsyncValue<void>` memberi tahu UI tentang loading/error; nilai return `true` atau `false` memberi tahu callback LoginScreen apakah boleh meneruskan tindakan setelah `await`. `void` berarti state sukses tidak membawa data login tambahan.
+
+Controller tidak wajib ada di setiap aplikasi. UI dapat langsung memanggil Repository dan mengelola state sendiri, tetapi Controller membantu ketika ada beberapa tindakan, beberapa tampilan yang perlu state sama, atau urutan proses menjadi lebih rumit.
+
+| `AuthController` | `AuthRepository` |
+|---|---|
+| Mengatur urutan login/logout. | Mengirim HTTP POST login. |
+| Mengatur state loading/data/error. | Membaca access token dari response. |
+| Menangani sukses/gagal untuk alur UI. | Menyimpan atau menghapus token. |
+| Menyediakan method tindakan. | Menjalankan operasi data melalui Dio dan TokenStorage. |
+
+### 5. Riverpod Authentication Providers
+
+Provider bisa dianalogikan seperti loket yang tahu cara menyediakan sesuatu. Provider bukan object yang disediakannya. `ref.watch(provider)` meminta nilai sekaligus mengawasi dependency; `ref.read(provider)` meminta nilai tanpa berlangganan perubahan.
+
+#### `authRepositoryProvider`
+
+~~~dart
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  final dio = ref.watch(dioProvider);
+  final tokenStorage = ref.watch(tokenStorageProvider);
+
+  return AuthRepository(
+    dio: dio,
+    tokenStorage: tokenStorage,
+  );
+});
+~~~
+
+`Provider<AuthRepository>` berarti nilai yang disediakan adalah dependency sinkron bertipe `AuthRepository`. Repository membutuhkan Dio untuk mengirim request dan TokenStorage untuk menyimpan token. Masing-masing `ref.watch()` mengambil object hasil Provider terkait; kemudian `AuthRepository(...)` membuat object Repository dan mengembalikannya.
+
+Jadi, `authRepositoryProvider` adalah definisi cara menyediakan Repository. `AuthRepository(dio: ..., tokenStorage: ...)` adalah object yang dihasilkan.
+
+#### `authControllerProvider`
+
+~~~dart
+final authControllerProvider =
+    AsyncNotifierProvider<AuthController, void>(
+  AuthController.new,
+);
+~~~
+
+- `AsyncNotifierProvider<NotifierT, StateT>` menghubungkan class notifier dengan tipe state asynchronous yang dipublikasikan.
+- `AuthController` adalah class buatan aplikasi yang berisi method `login()` dan `logout()`.
+- `AuthController extends AsyncNotifier<void>` berarti class itu mewarisi kemampuan `AsyncNotifier` dan state data suksesnya bertipe `void`.
+- `AsyncNotifier` adalah class dasar Riverpod untuk state async yang dapat berubah lewat beberapa tindakan. Ia memberi `state` dan `ref`.
+- `AuthController.new` adalah constructor tear-off: referensi ke constructor yang Provider gunakan untuk membuat Controller.
+- `build()` wajib di-override untuk menginisialisasi state notifier. Di implementasi ini ia `Future<void>` dan tidak melakukan pemuatan awal.
+- UI mengamati state dengan `ref.watch(authControllerProvider)` dan mengakses object Controller untuk tindakan dengan `ref.read(authControllerProvider.notifier)`.
+
+Tiga istilahnya jangan disatukan: `AsyncNotifier` adalah class dasar, `AuthController` adalah class aplikasi yang mewarisinya, dan `AsyncNotifierProvider` adalah Provider yang membuat/menyediakan Controller serta state-nya.
+
+#### `authSessionProvider`
+
+~~~dart
+final authSessionProvider = FutureProvider<bool>((ref) async {
+  final tokenStorage = ref.watch(tokenStorageProvider);
+  return tokenStorage.hasAccessToken();
+});
+~~~
+
+Pemeriksaan secure storage asynchronous, sehingga Provider ini berupa `FutureProvider<bool>`. Hasil `bool` hanya menjawab apakah string token tersedia dan tidak kosong. Ia **tidak** memeriksa signature atau masa berlaku JWT dan tidak meminta backend memvalidasi token. Token lama yang kedaluwarsa tetap dapat menghasilkan `true` di sini.
+
+| Provider | Untuk apa? | Hasil yang diakses consumer |
+|---|---|---|
+| `authRepositoryProvider` | Menyediakan Repository dengan dependency Dio dan TokenStorage. | Object `AuthRepository`. |
+| `authControllerProvider` | Menyediakan Controller dan state proses authentication. | `AsyncValue<void>` serta notifier. |
+| `authSessionProvider` | Memeriksa keberadaan token lokal. | `AsyncValue<bool>`. |
+
+Ketiganya tidak berarti ada tiga HTTP request. Dua Provider pertama menyuplai object dan state tindakan; pemeriksaan session hanya membaca secure storage. HTTP request login terjadi ketika `AuthRepository.login()` dipanggil.
+
+~~~mermaid
+flowchart LR
+    A[authRepositoryProvider] -->|Dio + TokenStorage| B[AuthRepository]
+    C[authControllerProvider] -->|membuat| D[AuthController]
+    D -->|ref.read| A
+    E[authSessionProvider] -->|ref.watch| F[tokenStorageProvider]
+    F --> G[TokenStorage.hasAccessToken]
+    D --> H[AsyncValue<void>]
+    E --> I[AsyncValue<bool>]
+~~~
+
+### 6. AsyncNotifier and AsyncValue
+
+`AsyncNotifier` cocok ketika state asynchronous perlu diubah oleh beberapa tindakan, misalnya login dan logout. `FutureProvider` lebih langsung untuk menjalankan satu Future dan mengekspos hasilnya.
+
+Analogi sederhana: `AsyncNotifier` seperti petugas loket yang punya beberapa tombol tindakan dan papan status. `AuthController` adalah aturan kerja petugas khusus authentication. `AsyncNotifierProvider` adalah loket yang membuat petugas dan menunjukkan papan statusnya ke UI.
+
+~~~mermaid
+flowchart TD
+    A[AsyncNotifierProvider<AuthController, void>] -->|membuat| B[AuthController]
+    B -->|extends| C[AsyncNotifier<void>]
+    B -->|mengubah| D[state: AsyncValue<void>]
+    E[LoginScreen] -->|watch state| A
+    E -->|read .notifier lalu panggil login| B
+~~~
+
+`AsyncValue<T>` adalah pembungkus nilai async bertipe `T`: nilainya belum siap, gagal, atau selesai. `FutureProvider<bool>` menghasilkan `AsyncValue<bool>` karena saat pemeriksaan token berlangsung, belum ada nilai boolean final untuk diberikan. Dengan cara ini UI bisa menggambar loading dan error, bukan hanya nilai akhir.
+
+### 7. AsyncLoading, AsyncData, AsyncError dan `.when()`
+
+Ketiganya adalah kondisi dari `AsyncValue`, seperti status pesanan: sedang diproses, selesai, atau gagal.
+
+| Status | Makna | Contoh login |
+|---|---|---|
+| `AsyncLoading` | Proses sedang berlangsung. | Request login sedang diproses. |
+| `AsyncData` | Proses selesai dan memiliki nilai. | Login selesai; state `void` memakai `null`. |
+| `AsyncError` | Proses gagal dan menyimpan error. | Kredensial salah atau server tidak dapat dijangkau. |
+
+Di Controller, `state` adalah nilai yang dikelola `AsyncNotifier`:
+
+~~~dart
+state = const AsyncLoading<void>();
+state = const AsyncData<void>(null);
+state = AsyncError<void>(error, stackTrace);
+~~~
+
+`void` berarti tidak ada payload data yang perlu disimpan pada state sukses. Karena `AsyncData<T>` tetap menerima nilai bertipe `T`, untuk `T = void` digunakan `null`. Nilai return `true`/`false` dari `login()` tetap terpisah dari state tersebut.
+
+AuthGate memakai `.when()` pada state session:
+
+~~~dart
+final sessionAsync = ref.watch(authSessionProvider);
+
+return sessionAsync.when(
+  loading: () => const CircularProgressIndicator(),
+  error: (error, stackTrace) => const Text('Gagal memeriksa sesi'),
+  data: (hasToken) {
+    if (hasToken) return const DashboardPage();
+    return const LoginScreen();
+  },
+);
+~~~
+
+`sessionAsync` punya `.when()` karena nilainya `AsyncValue<bool>`, bukan `bool` langsung. `.when()` menerima callback untuk tiga kemungkinan, tetapi callback itu bukan dijalankan bersamaan. Riverpod memilih callback yang cocok dengan kondisi saat ini. `hasToken` hanya ada di callback `data` dan berisi boolean hasil `hasAccessToken()`; true memilih Dashboard, false memilih LoginScreen.
+
+| Penulisan | Makna |
+|---|---|
+| `bool` | Nilai true/false yang sudah tersedia. |
+| `Future<bool>` | Nilai true/false yang akan tersedia secara asynchronous. |
+| `AsyncValue<bool>` | Pembungkus kondisi loading/error/data beserta nilai boolean saat sukses. |
+| `.when()` | Memilih UI/tindakan sesuai kondisi asynchronous. |
+
+### 8. LoginPage and LoginScreen
+
+Berikut potongan LoginScreen aktual, dengan mapping error disingkat:
+
+~~~dart
+@override
+Widget build(BuildContext context, WidgetRef ref) {
+  final authState = ref.watch(authControllerProvider);
+
+  final errorMessage = authState.hasError
+      ? _getErrorMessage(authState.error!)
+      : null;
+
+  return LoginPage(
+    isLoading: authState.isLoading,
+    errorMessage: errorMessage,
+    onLogin: (email, password) async {
+      final success = await ref
+          .read(authControllerProvider.notifier)
+          .login(email, password);
+
+      if (!success || !context.mounted) return;
+
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const DashboardPage()),
+      );
+    },
+  );
+}
+~~~
+
+1. `ref.watch(authControllerProvider)` meminta state dari Provider dan membuat LoginScreen dibangun ulang ketika state berubah. Hasilnya adalah state async Controller, bukan object Provider.
+2. `authState.hasError` memeriksa apakah state saat ini memiliki error.
+3. `authState.error!` memakai null assertion `!`: setelah `hasError` true, kode menyatakan error tidak null agar dapat diberikan ke `_getErrorMessage`. Operator ini bisa melempar jika asumsi null tersebut salah.
+4. `condition ? valueIfTrue : valueIfFalse` adalah ternary. Contoh biasa: `isAdult ? 'Dewasa' : 'Anak'`. Di sini pesan error dipetakan jika ada error, jika tidak `null`.
+5. LoginPage menerima `isLoading`, `errorMessage`, dan `onLogin`. Props itu memindahkan keadaan dan tindakan dari integrasi ke widget UI.
+6. Callback adalah function yang diberikan untuk dijalankan kemudian. Seperti memberikan tombol bel yang saat ditekan memanggil petugas, LoginScreen memberikan callback; LoginPage memanggilnya saat Sign In dan tidak mengetahui isi proses login.
+7. `ref.read(authControllerProvider.notifier).login(...)` dibaca dari kiri ke kanan: `ref.read()` mengambil nilai tanpa watch; `authControllerProvider` adalah Provider; `.notifier` memberi akses ke object `AuthController`; `.login()` menjalankan method-nya. `await` menunggu boolean dari Future tersebut; `success` menyimpan boolean itu.
+8. `!success || !context.mounted` berarti “login gagal ATAU widget sudah tidak terpasang”. `!` di sini negasi boolean, `||` adalah OR, dan `return` menghentikan callback. `context.mounted` memastikan `BuildContext` masih aman dipakai setelah menunggu proses async.
+9. Setelah sukses, kode aktual memakai `Navigator.pushReplacement()` untuk mengganti route LoginScreen dengan DashboardPage. Tombol kembali tidak kembali ke route login sebelumnya. Ini navigasi langsung, terpisah dari keputusan startup AuthGate.
+
+`_getErrorMessage()` menerjemahkan error teknis menjadi pesan UI: HTTP 401 menjadi pesan email/password salah, 429 menjadi pesan terlalu banyak percobaan, koneksi timeout/error menjadi pesan koneksi, dan `FormatException` menampilkan pesannya. Error lain memakai pesan umum.
+
+### 9. AuthGate and Session Management
+
+`PortfolioAdminApp` memasang `AuthGate` sebagai `home`. `AuthGate` mengamati `authSessionProvider` karena saat aplikasi mulai ia perlu menunggu pembacaan token yang asynchronous sebelum memilih halaman.
+
+~~~dart
+final sessionAsync = ref.watch(authSessionProvider);
+
+return sessionAsync.when(
+  loading: () {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: const Center(child: CircularProgressIndicator()),
+    );
+  },
+  error: (error, stackTrace) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: Center(
+        child: TextButton(
+          onPressed: () => ref.invalidate(authSessionProvider),
+          child: const Text('Coba lagi'),
+        ),
+      ),
+    );
+  },
+  data: (hasToken) {
+    if (hasToken) return const DashboardPage();
+    return const LoginScreen();
+  },
+);
+~~~
+
+Cuplikan menunjukkan struktur aktual dengan isi UI error yang diringkas; file sebenarnya juga menampilkan teks `Gagal memeriksa sesi login.`. Bila pembacaan storage gagal, tombol memanggil `ref.invalidate(authSessionProvider)` untuk membuang state lama dan meminta hitung ulang. Karena AuthGate sedang mengawasi Provider itu, Riverpod menghitung ulang pemeriksaannya.
+
+`LoginScreen` dan `AuthGate` sama-sama dapat menampilkan Dashboard karena merespons dua kejadian berbeda:
+
+- **AuthGate** memilih halaman awal dari token yang sudah tersimpan saat sesi diperiksa (misalnya startup).
+- **LoginScreen** merespons kredensial yang baru saja berhasil dikirim dan saat ini langsung menavigasi ke Dashboard.
+
+Maka dalam implementasi sekarang, login sukses menggunakan `Navigator.pushReplacement`, bukan invalidasi `authSessionProvider`. Logout juga belum terhubung ke UI. `AuthController.logout()` menghapus token dan mengubah state Controller, tetapi tidak menginvalidasi session provider atau menavigasikan keluar dari Dashboard.
+
+Pola yang diinginkan agar keputusan halaman terpusat: setelah login sukses, invalidasi `authSessionProvider`; AuthGate membaca token kembali lalu menampilkan Dashboard. Setelah logout, hapus token lalu invalidasi provider yang sama agar AuthGate menampilkan LoginScreen. Pola ini belum digunakan oleh source saat ini dan README tidak menganggapnya sudah selesai.
+
+### 10. Complete Login Flow
+
+#### Saat aplikasi pertama kali dibuka
+
+~~~mermaid
+flowchart TD
+    A[main.dart] --> B[ProviderScope]
+    B --> C[PortfolioAdminApp]
+    C --> D[AuthGate]
+    D --> E[authSessionProvider]
+    E --> F[TokenStorage.hasAccessToken]
+    F --> G{Token tersedia dan tidak kosong?}
+    G -->|Ya| H[DashboardPage]
+    G -->|Tidak| I[LoginScreen]
+    I --> J[LoginPage]
+~~~
+
+1. `main()` membungkus root app dengan `ProviderScope` agar Provider dapat dipakai di widget tree.
+2. `PortfolioAdminApp` menetapkan `AuthGate` sebagai halaman awal MaterialApp.
+3. AuthGate mengamati `authSessionProvider`; FutureProvider meminta TokenStorage membaca token.
+4. Selama storage dibaca, AuthGate menampilkan indikator. Jika gagal, AuthGate menampilkan pesan dan tombol coba lagi.
+5. Bila token tersedia dan tidak kosong, AuthGate membuat `DashboardPage`; bila tidak, ia membuat `LoginScreen`, yang membuat `LoginPage`.
+
+Pengecekan ini hanya keberadaan token. Ia tidak menjamin token diterima backend atau belum kedaluwarsa.
+
+#### Saat admin menekan Sign In
+
+~~~mermaid
+sequenceDiagram
+    actor Admin
+    participant Page as LoginPage
+    participant Screen as LoginScreen
+    participant Controller as AuthController
+    participant Repository as AuthRepository
+    participant Backend as NestJS
+    participant Storage as TokenStorage
+
+    Admin->>Page: Mengisi email dan password
+    Admin->>Page: Menekan Sign In
+    Page->>Page: Validasi form lokal
+    Page->>Screen: Menjalankan callback onLogin
+    Screen->>Controller: login(email, password)
+    Controller->>Controller: State menjadi AsyncLoading
+    Controller->>Repository: Memanggil login()
+    Repository->>Backend: POST /api/auth/login via Dio
+    Backend->>Backend: Validasi email dan password
+    Backend-->>Repository: accessToken, tokenType, expiresIn
+    Repository->>Storage: Menyimpan accessToken
+    Storage-->>Repository: Penyimpanan selesai
+    Repository-->>Controller: Future login selesai
+    Controller->>Controller: State menjadi AsyncData<void>(null)
+    Controller-->>Screen: Mengembalikan true
+    Screen->>Page: isLoading berubah menjadi false
+    Screen->>Screen: pushReplacement ke DashboardPage
+~~~
+
+Jika gagal, Dio atau parsing melempar error; Repository meneruskannya; Controller menangkapnya dan mengisi `AsyncError`; LoginScreen melihat `hasError` lalu memetakan error; LoginPage menampilkan pesan. LoginScreen tidak menavigasi saat hasilnya `false`.
+
+### 11. JWT and Secure Token Storage
+
+JWT adalah token bertanda tangan yang backend keluarkan setelah kredensial benar. Access token dipakai sebagai bukti autentikasi pada request berikutnya. Token bukan password: ia merupakan kredensial sementara yang tetap harus dijaga.
+
+`TokenStorage` menggunakan package `flutter_secure_storage` dan key `access_token`. Method yang ada:
+
+| Method | Tindakan |
+|---|---|
+| `saveAccessToken(token)` | Menulis token ke secure storage. |
+| `readAccessToken()` | Membaca token atau `null` bila tidak ada. |
+| `hasAccessToken()` | Memeriksa token ada dan tidak kosong. |
+| `deleteAccessToken()` | Menghapus token lokal saat logout. |
+
+Secure storage dipakai agar token tidak disimpan sebagai teks biasa di preferensi umum atau kode. Password tidak disimpan. Jangan hardcode token ke source. Namun, keberadaan token di storage tidak menjamin JWT masih berlaku; backend tetap otoritas validasi.
+
+Backend mengembalikan `tokenType: Bearer`, dan Dio interceptor menyiapkan header:
+
+~~~http
+Authorization: Bearer <access_token>
+~~~
+
+Backend memasang `JwtAuthGuard` pada operasi Projects seperti POST, PATCH, DELETE, serta upload/hapus gambar. Endpoint GET daftar Projects saat ini publik menurut controller backend yang diperiksa. Tidak ada refresh token yang digunakan pada alur ini. Backend login dibatasi lima request per 60 detik.
+
+### 12. Dio Interceptor
+
+`dioProvider` membuat Dio dan menambahkan `InterceptorsWrapper.onRequest`. Interceptor adalah titik pemeriksaan yang berjalan sebelum request dikirim, sehingga setiap Repository tidak perlu menulis header token berulang.
+
+Potongan aktual:
+
+~~~dart
+onRequest: (options, handler) async {
+  final token = await tokenStorage.readAccessToken();
+
+  if (token != null && token.isNotEmpty) {
+    options.headers['Authorization'] = 'Bearer $token';
+  }
+  handler.next(options);
+}
+~~~
+
+Untuk setiap request, interceptor membaca token secara asynchronous. Jika ada dan tidak kosong, ia memasang header Authorization, lalu `handler.next(options)` meneruskan request. Jika tidak ada token, request tetap diteruskan tanpa header; login tetap bisa dikirim.
+
+Saat backend menjawab HTTP 401, source belum punya interceptor `onError` yang menghapus token atau mengarahkan pengguna kembali ke login. Karena itu token kadaluwarsa dapat terus tersimpan sampai ada penanganan lebih lanjut. Error dapat muncul pada request yang menggunakannya, tetapi sesi tidak otomatis dibersihkan.
+
+Catatan keamanan: gunakan HTTPS untuk API produksi, jangan menyimpan password, jangan mencetak token ke log, dan tangani 401 agar sesi tidak valid tidak terus dipakai. Secure storage mengurangi paparan token pada penyimpanan umum, tetapi tidak membuat token kebal dari semua risiko perangkat.
+
+### 13. Dart and Riverpod Syntax Explained
+
+Tabel ini merangkum sintaks yang muncul dalam alur Authentication; detail behavior tetap mengikuti source project.
+
+| Sintaks | Arti dan contoh dari alur |
+|---|---|
+| `class` | Membuat cetak biru object, misalnya `class AuthRepository`. |
+| `extends` | Mewarisi class lain: `AuthController extends AsyncNotifier<void>`. |
+| `@override` | Menandai implementasi ulang method induk, misalnya `build()`. |
+| `Future<T>` | Hasil asynchronous bertipe `T`, misalnya `Future<bool> login(...)`. |
+| `Future<void>` | Operasi asynchronous tanpa nilai data, misalnya `Future<void> logout()`. |
+| `Future<bool>` | Operasi asynchronous yang akhirnya menghasilkan true/false. |
+| `async` | Menandai function asynchronous: `Future<void> login(...) async`. |
+| `await` | Menunggu operasi async: `await repository.login(...)`. |
+| `void` | Tidak membawa nilai hasil; state controller memakai `void`. |
+| `<T>` | Generic type. Contoh `Provider<AuthRepository>` menyatakan jenis nilai yang disediakan. |
+| `ref.watch()` | Membaca dan berlangganan dependency/state: `ref.watch(authControllerProvider)`. |
+| `ref.read()` | Membaca tanpa watch untuk aksi: `ref.read(authControllerProvider.notifier)`. |
+| `.notifier` | Mengakses object notifier/controller di balik Provider. |
+| `state` | Nilai async yang dikelola `AuthController`, seperti `AsyncLoading<void>()`. |
+| `.when()` | Memilih callback untuk loading/error/data dari `AsyncValue`. |
+| `hasError` | Boolean apakah state membawa error: `authState.hasError`. |
+| `error!` | Null assertion: menyatakan `authState.error` tidak null setelah cek `hasError`. |
+| `? :` | Ternary: `condition ? hasilJikaBenar : hasilJikaSalah`. |
+| `||` | Logical OR; true bila minimal satu sisi true: `!success || !context.mounted`. |
+| `!` | Bergantung konteks: `!success` menegasikan boolean, `error!` menyatakan nilai nullable tidak null. |
+| `return` | Mengembalikan nilai atau menghentikan function: `return false` / `return`. |
+| `try/catch` | Menjalankan kode yang bisa gagal dan menangani exception. |
+| `context.mounted` | Memastikan widget masih terpasang sebelum memakai context setelah `await`. |
+| `Navigator` | API Flutter untuk berpindah route/halaman. |
+| `pushReplacement()` | Mendorong route baru sambil mengganti route sekarang; dipakai menuju Dashboard. |
+| `ref.invalidate()` | Membuang state Provider dan meminta hitung ulang; jika Provider sedang di-watch, Riverpod menghitung ulang. |
+
+### 14. Common Confusions
+
+1. **Controller dan Repository berbeda.** Controller mengatur proses/state; Repository mengirim request, mengambil token, dan menyimpannya.
+2. **Tiga Provider tidak berarti tiga request.** Repository Provider menyediakan object, Controller Provider menyediakan controller/state, session Provider membaca storage. Login HTTP hanya saat method Repository dipanggil.
+3. **Provider bukan object hasilnya.** `authRepositoryProvider` adalah resep penyediaan; `ref.watch(...)` mengembalikan object `AuthRepository`.
+4. **`AsyncNotifier` bukan `AsyncNotifierProvider`.** Yang pertama class dasar, yang kedua mekanisme penyedia; `AuthController` adalah class spesifik project.
+5. **Loading/data/error adalah status, bukan tiga hasil bersamaan.** `AsyncValue` hanya berada pada kondisi yang sesuai saat itu.
+6. **FutureProvider membungkus Future sebagai AsyncValue.** Karena Future bisa masih berjalan atau gagal, consumer perlu status selain nilai akhir.
+7. **`.when()` tersedia pada AsyncValue.** Riverpod menjalankan callback yang sesuai, bukan semuanya sekaligus.
+8. **LoginPage dan LoginScreen bukan dua form.** LoginPage menggambar form; LoginScreen membungkusnya dengan integrasi Riverpod.
+9. **AuthGate dan LoginScreen punya pemicu berbeda.** AuthGate memilih halaman berdasarkan sesi diperiksa; LoginScreen menangani kredensial yang baru dikirim.
+10. **Keduanya bisa menuju Dashboard.** Startup memakai keputusan AuthGate; login saat ini memakai `Navigator.pushReplacement` langsung.
+11. **`watch` dan `read` bukan sinonim.** `watch` ikut bereaksi pada perubahan; `read` mengambil nilai untuk aksi tanpa berlangganan.
+12. **`.notifier` memberi akses ke Controller.** State didapat dari Provider; method `login()` dipanggil pada notifier.
+13. **`onLogin` adalah callback.** LoginPage menerima function dari LoginScreen lalu memanggilnya saat form valid dan tombol ditekan.
+14. **`context.mounted` melindungi pemakaian context setelah menunggu.** Jika widget sudah dilepas, callback berhenti sebelum navigasi.
+15. **`ref.invalidate()` meminta hitung ulang.** Pada AuthGate tombol coba lagi menginvalidasi session Provider yang sedang di-watch; source belum memakainya setelah login/logout.
+16. **Token tersedia tidak sama dengan token valid.** `hasAccessToken()` hanya melihat ada string; backend memutuskan validitas JWT saat request terlindungi.
+
+### 15. Implementation Status
+
+Status di bawah menyatakan apa yang ditemukan dalam source. “Implemented” berarti kode tersedia; bukan klaim bahwa alur sudah diverifikasi end-to-end pada perangkat dan backend.
+
+| Bagian | Status | Kondisi yang ditemukan |
+|---|---|---|
+| Login UI | Implemented | Form email/password, validasi lokal, show/hide password, loading, dan error message ada. |
+| Login API integration | Implemented | Repository mengirim POST `/api/auth/login`; eksekusi nyata tidak diuji dalam perubahan dokumentasi ini. |
+| JWT storage | Implemented | Access token disimpan/dibaca/dihapus melalui Flutter Secure Storage. |
+| Dio interceptor | Implemented | `onRequest` menambahkan Bearer token bila tersedia. Belum ada `onError` untuk 401. |
+| AuthController | Implemented | `build`, `login`, dan `logout` mengelola state async. |
+| AuthGate | Implemented | Memilih Dashboard/Login berdasarkan keberadaan token dan menyediakan retry untuk error baca sesi. |
+| Logout action di UI | Not implemented | Repository dan Controller punya logout, tetapi tidak ditemukan tombol/UI yang memanggilnya. |
+| Session persistence check | Implemented | AuthGate memeriksa storage saat dibangun; pemeriksaan hanya keberadaan token. |
+| Token expiration handling | Not implemented | Tidak ada validasi expiry lokal, refresh token, atau alur sesi kedaluwarsa yang ditemukan. |
+| HTTP 401 session handling | Not implemented | Tidak ada interceptor error yang menghapus token atau mengarahkan ke login. LoginScreen memetakan 401 login sebagai kredensial salah. |
+| Login-success navigation | Implemented | LoginScreen memakai `Navigator.pushReplacement` langsung ke Dashboard; tidak menginvalidasi `authSessionProvider`. |
+| AuthGate sebagai satu-satunya pengarah halaman | In progress | AuthGate menangani startup, tetapi login langsung menavigasi dan logout belum tersambung. |
+| Backend login endpoint | Implemented | NestJS memvalidasi email/password; rate limit 5 request per 60 detik; response memuat `accessToken`, `tokenType`, `expiresIn`. |
+| Refresh token | Not implemented | Tidak ditemukan pada response/login flow yang diperiksa. |
+
+Alternatif tanpa Riverpod tetap mungkin: widget dapat memiliki `bool isLoading`, `String? error`, memanggil Repository dari callback, lalu memakai `setState`. Repository tetap melakukan POST; yang berpindah ke UI adalah pengelolaan state dan wiring dependency.
+
+Contoh pendekatan langsung berikut hanya ilustrasi, bukan kode aktual:
+
+~~~dart
+Future<void> submit() async {
+  setState(() => isLoading = true);
+  try {
+    await repository.login(email, password);
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const DashboardPage()),
+    );
+  } catch (e) {
+    if (!mounted) return;
+    setState(() => errorMessage = 'Login gagal.');
+  } finally {
+    if (mounted) setState(() => isLoading = false);
+  }
+}
+~~~
+
+Tanpa Controller/Riverpod, alurnya dapat lebih mudah dipahami untuk satu form kecil, tetapi UI menanggung pemanggilan Repository, state, error, dan navigasi. Dengan Controller dan Provider, state/tindakan terpisah dan bisa dipakai consumer lain, dengan biaya konsep serta wiring tambahan. Provider bukan syarat HTTP; ia adalah cara mengatur dependency dan state.
 
 ## 11. Features
 
@@ -673,14 +1249,14 @@ Status di bawah merujuk pada implementasi yang ditemukan di source Flutter. “B
 | Struktur Flutter dan app entry point | Ada | `main.dart` memasang `ProviderScope`; `PortfolioAdminApp` membuka Dashboard. |
 | UI theme | Ada | Material 3 light theme, palet olive/netral, serta style komponen dasar. |
 | Dashboard dan tab navigation | Ada, sebagian statis | Empat tab memakai `NavigationBar`/`IndexedStack`; angka ringkasan masih `0` statis. |
-| API client/config | Ada, dasar | Dio dan compile-time base URL tersedia; belum ada interceptor atau auth header. |
+| API client/config | Ada, dasar | Dio dan compile-time base URL tersedia; interceptor menambahkan Bearer token bila tersedia, belum menangani response 401. |
 | API integration - Projects list | Ada | GET daftar, parsing model, loading/error/empty state, refresh, thumbnail. |
 | Projects CRUD | Belum diimplementasikan di Flutter | Endpoint backend tersedia; UI/repository untuk create/update/delete belum ada. |
 | Certificates | Placeholder di Flutter | Backend menyediakan route CRUD dan gambar, belum dikonsumsi Flutter. |
 | Personal Data | Placeholder di Flutter | Backend menyediakan route CRUD, belum dikonsumsi Flutter. |
-| Authentication dan token | Belum diimplementasikan di Flutter | Backend login/JWT tersedia; tidak ada halaman login, token storage, gate, atau interceptor. |
+| Authentication dan token | Sebagian diimplementasikan | Login UI/API, token storage, AuthGate startup, dan interceptor tersedia; lihat rincian status pada [Implementation Status](#15-implementation-status). |
 | Upload/penghapusan gambar | Belum diimplementasikan di Flutter | Backend memiliki route multipart dan delete; package image picker ada di manifest tetapi belum dipakai. |
-| Logout | Belum diimplementasikan | Belum ada sesi/token Flutter yang dapat diakhiri. |
+| Logout | Sebagian diimplementasikan | Repository dan Controller dapat menghapus token, tetapi belum ada aksi logout di UI atau navigasi kembali ke Login. |
 | Routing GoRouter | Belum digunakan | Dependency tercantum; navigation aktif memakai `NavigationBar`. |
 
-Urutan lanjutan yang mengikuti fondasi yang ada: implementasikan alur login dan penyimpanan token/interceptor; tambahkan repository/provider serta form CRUD Projects; sambungkan upload/hapus gambar; lalu bangun integrasi Certificates dan Personal Data. Setelah request mutasi tersedia, tambahkan validasi input, konfirmasi tindakan destruktif, feedback error/status, dan refresh state yang sesuai.
+Urutan lanjutan yang mengikuti fondasi yang ada: lengkapi logout dan penanganan token/session kedaluwarsa; tambahkan repository/provider serta form CRUD Projects; sambungkan upload/hapus gambar; lalu bangun integrasi Certificates dan Personal Data. Setelah request mutasi tersedia, tambahkan validasi input, konfirmasi tindakan destruktif, feedback error/status, dan refresh state yang sesuai.

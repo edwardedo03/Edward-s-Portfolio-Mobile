@@ -4,7 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:portfolio_mobile/app/theme/app_colors.dart';
-import 'package:portfolio_mobile/features/projects/presentation/provider/projects_provider.dart';
+import 'package:portfolio_mobile/features/projects/presentation/providers/projects_provider.dart';
 import 'package:portfolio_mobile/features/projects/data/models/project.dart';
 
 class ProjectsPage extends ConsumerWidget {
