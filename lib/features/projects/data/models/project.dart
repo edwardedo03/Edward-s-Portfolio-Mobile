@@ -19,10 +19,12 @@ class Project {
     this.images = const [],
   });
 
-  factory Project.fromJson(Map<String, dynamic> json) {
+  // ngubah json dari backend menjadi object Project pake fromJson()
+  // Ini adalah named factory constructor milik class Project. Constructor ini menerima data JSON dan menghasilkan sebuah object Project.
+  factory Project.fromJson(Map<String, dynamic> json) { // Map<String, dynamic> artinya Map itu kan pasangan key:value, key nya String dan valuenya bebas
     return Project(
       id: json['id'].toString(),
-      projectName: json['projectName'] as String?,
+      projectName: json['projectName'] as String?, // maksud as String? boleh String, boleh null
       category: json['category'] as String?,
       description
           : json['description'] as String?,
@@ -32,7 +34,7 @@ class Project {
           : json['startDate'] as String?,
       finishedDate
           : json['finishedDate'] as String?,
-      images: (json['images'] as List<dynamic>? ?? [])
+      images: (json['images'] as List<dynamic>? ?? []) // kalo ga ada jadi array kosong [], mastiin jadi bentuk list juga
           .map(
             (image) =>
             ProjectImage.fromJson(

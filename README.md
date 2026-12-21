@@ -248,39 +248,258 @@ Saat ini repository hanya memiliki operasi baca daftar. Operasi detail, create, 
 
 ### 8.5 Provider (Riverpod)
 
-`projectsRepositoryProvider` adalah `Provider<ProjectsRepository>` yang mengambil Dio dari `dioProvider`. `projectsProvider` adalah `FutureProvider<List<Project>>` yang memanggil repository. Dengan demikian provider menghubungkan dependency HTTP/repository ke UI sekaligus menyediakan state asynchronous.
+Dalam aplikasi ini, Flutter Admin membutuhkan daftar **Projects** dari backend NestJS. Agar data itu bisa tampil, beberapa bagian bekerja bersama: `AppConfig` memberi alamat backend, Dio mengirim HTTP request, `ProjectsRepository` mengambil dan mengubah response menjadi model, Riverpod menyediakan dependency serta state asynchronous, lalu `ProjectsPage` menampilkan hasilnya.
 
-| Istilah | Makna di project |
-|---|---|
-| `Provider` | Menyediakan dependency sinkron, seperti Dio dan repository. |
-| `FutureProvider` | Menjalankan operasi async dan mempublikasikan hasil `Future`. |
-| `AsyncValue` | State hasil `FutureProvider`: loading, error, atau data. |
-| `ref.watch()` | Berlangganan dependency/state; perubahan dapat membangun ulang consumer. Dipakai halaman untuk melihat Projects dan provider untuk mengambil dependency. |
-| `ref.read()` | Membaca provider tanpa berlangganan; cocok untuk aksi sesaat. Source halaman saat ini memakai `ref.invalidate()`/`ref.refresh()` untuk retry dan refresh. |
-| Dependency injection | Provider membangun dan menyuplai Dio/repository tanpa halaman membuatnya sendiri. |
-| State management | `FutureProvider` mengelola state request; halaman memilih UI loading, error, atau data. |
+Bayangkan Provider sebagai tempat yang mencatat **cara menyediakan sesuatu** bagi bagian lain aplikasi. Seperti loket yang tahu ke mana harus mengambil barang dan menyerahkan barangnya, Provider tahu cara membuat atau menyediakan nilai yang diminta. Nilai yang keluar—misalnya object Dio atau object `ProjectsRepository`—itulah yang dipakai kode berikutnya.
 
-### 8.6 Hubungan layer dan alur data
+Jadi, Provider **bukan** object Repository, **bukan** Dio, dan **bukan** function yang menjalankan GET. Provider adalah mekanisme Riverpod untuk menyediakan dependency atau state. `ref.watch()` meminta nilai yang disediakan Provider sekaligus mendaftarkan ketergantungan: bila nilai dependency berubah atau Provider di-refresh, consumer terkait dapat diperbarui.
 
-| Layer | Pertanyaan yang dijawab |
-|---|---|
-| Config | Backend berada di mana? |
-| Network | Bagaimana aplikasi berkomunikasi dengan backend? |
-| Model | Seperti apa struktur data yang diterima? |
-| Repository | Bagaimana data diambil atau dikirim? |
-| Provider | Bagaimana dependency dan state tersedia untuk UI? |
+`main.dart` membungkus aplikasi dengan `ProviderScope`, sehingga widget seperti `ProjectsPage` dapat mengakses Provider Riverpod.
 
 ~~~mermaid
 flowchart TD
-    A[ProjectsPage] -->|ref.watch| B[projectsProvider]
-    B -->|ref.watch| C[projectsRepositoryProvider]
-    C --> D[ProjectsRepository]
-    D --> E[Dio / API Client]
-    E -->|GET /api/projects| F[NestJS Backend]
-    F --> G[(PostgreSQL melalui Prisma)]
+    A[AppConfig.apiBaseUrl] -->|base URL| B[dioProvider]
+    B -->|menghasilkan object Dio| C[projectsRepositoryProvider]
+    C -->|menghasilkan object ProjectsRepository| D[ProjectsRepository.getProjects]
+    D -->|Dio mengirim GET /api/projects| E[NestJS Backend]
+    E -->|mengirim JSON response| D
+    D -->|Project.fromJson| F[List<Project>]
+    F --> G[projectsProvider: Future dan AsyncValue]
+    G -->|ref.watch| H[ProjectsPage]
+    H --> I[Daftar Projects di UI]
 ~~~
 
-Response JSON kembali dari backend, repository memetakan item ke `Project`, lalu `FutureProvider` mengekspos hasil sebagai `AsyncValue`. `ProjectsPage` menampilkan indikator saat loading, pesan dan tombol coba lagi saat error, atau daftar/empty state ketika data berhasil diterima.
+Panah dari repository ke backend menunjukkan operasi network yang dilakukan oleh Dio milik Repository. `projectsProvider` tidak menjalankan HTTP GET sendiri: ia memanggil `repository.getProjects()` dan mengelola Future yang dikembalikan.
+
+#### A. `dioProvider`: menyediakan Dio
+
+Implementasi aktual di `lib/core/network/api_client.dart`:
+
+~~~dart
+final dioProvider = Provider<Dio>((ref) {
+  return Dio(
+    BaseOptions(
+      baseUrl: AppConfig.apiBaseUrl,
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 15),
+      sendTimeout: const Duration(seconds: 15),
+      headers: {'Accept': 'application/json'},
+    ),
+  );
+});
+~~~
+
+- `Provider<Dio>` menyatakan bahwa Provider ini menyediakan nilai bertipe `Dio`.
+- Callback menerima `ref`, alat Riverpod untuk membaca Provider lain bila diperlukan.
+- `Dio(BaseOptions(...))` membuat object Dio dengan pengaturan default.
+- `baseUrl` mengambil alamat dari `AppConfig.apiBaseUrl`, agar client tahu host backend untuk menggabungkan path endpoint seperti `/api/projects`.
+- Timeout dan header disetel satu kali di sini. Repository yang memakai `dioProvider` memperoleh client dengan konfigurasi yang sama, tanpa menyalin pengaturan HTTP ke setiap fitur.
+
+Kalau fitur lain kelak memakai Dio, Provider ini bisa menjadi sumber client bersama. Saat ini integrasi aktif yang dibahas di sini adalah daftar Projects.
+
+#### B. `projectsRepositoryProvider`: menyediakan Repository
+
+Kode aktual dari `lib/features/projects/presentation/provider/projects_provider.dart`:
+
+~~~dart
+final projectsRepositoryProvider = Provider<ProjectsRepository>((ref) {
+  final dio = ref.watch(dioProvider);
+
+  return ProjectsRepository(dio);
+});
+~~~
+
+Baris demi baris:
+
+1. `Provider<ProjectsRepository>` menyatakan nilai yang akan disediakan bertipe `ProjectsRepository`.
+2. `ref.watch(dioProvider)` meminta nilai yang disediakan `dioProvider`. Variabel `dio` berisi **object Dio**, bukan kode Provider.
+3. `ProjectsRepository(dio)` membuat object Repository dengan Dio tersebut.
+4. `return` menyerahkan object `ProjectsRepository` itu sebagai nilai dari Provider.
+
+Dengan kata lain, `projectsRepositoryProvider` adalah definisi cara membuat Repository, sedangkan `ProjectsRepository(dio)` adalah object hasilnya. Provider itu sendiri bukan Repository.
+
+Source saat ini hanya mengimplementasikan `getProjects()`. Operasi `createProject()`, `updateProject()`, dan `deleteProject()` belum tersedia di Repository Flutter, meskipun endpoint backend terkait sudah ada.
+
+#### C. `projectsProvider`: mengelola pengambilan data async
+
+Kode aktual:
+
+~~~dart
+final projectsProvider = FutureProvider<List<Project>>((ref) async {
+  final repository = ref.watch(projectsRepositoryProvider);
+
+  return repository.getProjects();
+});
+~~~
+
+1. `FutureProvider<List<Project>>` menyatakan Provider ini mengelola operasi asynchronous yang hasil akhirnya berupa `List<Project>`.
+2. `async` mengizinkan callback menangani operasi asynchronous dan mengembalikan Future.
+3. `ref.watch(projectsRepositoryProvider)` meminta **object `ProjectsRepository` yang dihasilkan Provider pertama**, bukan kode `projectsRepositoryProvider` itu sendiri.
+4. Variabel `repository` sekarang berisi object Repository. Karena itu kita dapat memanggil method miliknya.
+5. `repository.getProjects()` adalah function Repository yang diminta. Repository menggunakan Dio untuk melakukan HTTP GET dan mengembalikan `Future<List<Project>>`.
+
+Urutan tanggung jawabnya: `projectsRepositoryProvider` menyediakan Repository, `ref.watch()` mengambil object Repository, `repository` menyimpan object itu, kemudian `getProjects()` menjalankan pekerjaan pengambilan data. `projectsProvider` mengatur lifecycle Future dan state-nya; Repository yang menjalankan operasi data melalui Dio.
+
+#### Dependency injection secara sederhana
+
+`ProjectsRepository` membutuhkan Dio supaya dapat mengirim HTTP request. Bentuk constructor aktualnya adalah:
+
+~~~dart
+class ProjectsRepository {
+  final Dio _dio;
+
+  ProjectsRepository(this._dio);
+}
+~~~
+
+Dio diberikan dari luar melalui constructor. Repository tidak wajib membuat client sendiri. Baris `return ProjectsRepository(dio);` adalah dependency injection: kode penyedia memberikan kebutuhan Repository kepadanya.
+
+Dengan cara ini Repository tidak mengatur konfigurasi Dio sendiri, dependency bisa diganti dengan Dio berkonfigurasi lain saat testing, dan pengaturan HTTP tetap konsisten. Saat ini source memakai satu konfigurasi Dio bersama dari `dioProvider`.
+
+#### Kenapa Repository dan FutureProvider dipisah?
+
+Keduanya tidak wajib dipisah. Bentuk berikut juga dapat bekerja untuk satu operasi:
+
+~~~dart
+final projectsProvider = FutureProvider<List<Project>>((ref) async {
+  final dio = ref.watch(dioProvider);
+  final repository = ProjectsRepository(dio);
+
+  return repository.getProjects();
+});
+~~~
+
+Namun pemisahan membuat `projectsRepositoryProvider` menjadi satu tempat untuk memperoleh Repository, sementara `projectsProvider` fokus pada state asynchronous dari daftar Projects. Jika kelak Repository memiliki beberapa operasi, lebih dari satu Provider dapat memakai object Repository yang sama. Contoh ini hanya menggambarkan pola, bukan Provider operasi yang sudah tersedia sekarang:
+
+~~~dart
+final projectDetailsProvider = FutureProvider.family<Project, String>((ref, id) {
+  final repository = ref.watch(projectsRepositoryProvider);
+  return repository.getProject(id); // ilustrasi; method ini belum ada di source saat ini
+});
+~~~
+
+Pemisahan membantu saat fitur bertambah karena aturan akses data tidak perlu dibuat ulang di setiap Provider. Namun, jangan membaca contoh `getProject()` sebagai fitur aktif: Repository Flutter saat ini hanya menyediakan `getProjects()`.
+
+#### Aplikasi bisa berjalan tanpa Provider?
+
+Bisa. Provider bukan syarat mutlak agar Flutter dapat berkomunikasi dengan backend. Halaman dapat membuat Dio dan Repository sendiri lalu mengelola loading, error, dan data dengan `setState`. Contoh berikut hanya ilustrasi konsep, bukan implementasi aktual halaman ini:
+
+~~~dart
+class ProjectsPage extends StatefulWidget {
+  const ProjectsPage({super.key});
+
+  @override
+  State<ProjectsPage> createState() => _ProjectsPageState();
+}
+
+class _ProjectsPageState extends State<ProjectsPage> {
+  late final ProjectsRepository repository;
+  List<Project> projects = [];
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final dio = Dio(BaseOptions(baseUrl: AppConfig.apiBaseUrl));
+    repository = ProjectsRepository(dio);
+    loadProjects();
+  }
+
+  Future<void> loadProjects() async {
+    try {
+      final result = await repository.getProjects();
+      if (!mounted) return;
+      setState(() {
+        projects = result;
+        isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => const Scaffold();
+}
+~~~
+
+| Pendekatan | Yang dilakukan |
+|---|---|
+| Tanpa Provider | Halaman membuat Dio dan Repository, memanggil request, lalu mengelola loading/error/data manual dengan `setState`. Ini sah dan dapat berjalan, tetapi halaman memegang lebih banyak tanggung jawab. |
+| Dengan Provider | Provider menyediakan dependency; `FutureProvider` mempublikasikan state async; halaman mengamati hasilnya. Dependency dan UI menjadi lebih mudah dipakai serta dirawat bersama ketika aplikasi berkembang. |
+
+Provider menambah pola dan konsep yang perlu dipahami. Untuk contoh kecil, pengelolaan manual mungkin cukup. Di aplikasi ini, pemisahan sudah dipakai agar konfigurasi client, akses data, state request, dan tampilan tidak menumpuk di satu halaman.
+
+### 8.6 Future dan state asynchronous
+
+| Bentuk | Arti |
+|---|---|
+| `List<Project>` | Kumpulan object `Project` yang sudah tersedia sekarang. |
+| `Future<List<Project>>` | Operasi yang belum selesai; hasil akhirnya nanti berupa `List<Project>` atau error. |
+| `FutureProvider<List<Project>>` | Provider Riverpod yang menjalankan/mengamati Future dan menyajikan statusnya kepada consumer. |
+
+Pada Repository, `getProjects()` ditulis `async` karena request jaringan membutuhkan waktu. `await _dio.get(...)` menunggu response tanpa membekukan UI. Sesudah itu repository memetakan setiap item JSON dengan `Project.fromJson(...)`, lalu menghasilkan daftar object. `Project.fromJson()` juga mengubah setiap JSON gambar menjadi `ProjectImage`.
+
+Selama Future belum selesai, Riverpod menampilkan `AsyncLoading`. Jika sukses, state menjadi `AsyncData<List<Project>>`; jika gagal, menjadi `AsyncError` yang membawa error dan stack trace. Tipe umum ketiganya adalah `AsyncValue<List<Project>>`. `ProjectsPage` tidak perlu mengelola tiga variabel state terpisah.
+
+### 8.7 Bagaimana data sampai ke UI
+
+`ProjectsPage` aktual adalah `ConsumerWidget`, sehingga menerima `WidgetRef`. Di dalam `build`, baris ini mengamati Provider:
+
+~~~dart
+final projectsAsync = ref.watch(projectsProvider);
+~~~
+
+`projectsAsync` adalah nilai state asynchronous (`AsyncValue<List<Project>>`), bukan Provider itu sendiri dan belum tentu langsung berisi daftar. UI memilih tampilan untuk masing-masing status melalui `when`:
+
+~~~dart
+projectsAsync.when(
+  loading: () => const Center(
+    child: CircularProgressIndicator(color: AppColors.primary),
+  ),
+  error: (error, stackTrace) => /* UI error dan tombol coba lagi */,
+  data: (projects) => /* UI daftar atau keadaan kosong */,
+)
+~~~
+
+`loading` membangun indikator saat request berjalan. `error` menerima error dan stack trace; pada halaman aktual, pengguna melihat pesan gagal dan tombol **Coba lagi**, yang memanggil `ref.invalidate(projectsProvider)`. `data` menerima `List<Project>` setelah request berhasil. Pull-to-refresh pada halaman aktual memakai `ref.refresh(projectsProvider.future)` untuk memicu dan menunggu pemuatan ulang.
+
+Alur data lengkapnya:
+
+1. UI menjalankan `ref.watch(projectsProvider)`.
+2. Riverpod menghitung `projectsProvider`; Provider itu meminta object Repository dari `projectsRepositoryProvider`.
+3. `projectsProvider` memanggil `repository.getProjects()`.
+4. Method Repository meminta Dio menjalankan `GET /api/projects` ke NestJS.
+5. Backend mengirim JSON. Repository memetakan setiap item dengan `Project.fromJson()` menjadi `List<Project>`.
+6. Future selesai dan `FutureProvider` menyajikan `AsyncData` berisi daftar tersebut.
+7. Callback `data` pada `when` menerima daftar. `ProjectsPage` aktual menampilkan item melalui `ListView.separated`; `_ProjectCard` membaca nama, kategori, deskripsi, tanggal, dan thumbnail dari setiap `Project`.
+
+| Komponen | Tanggung jawab |
+|---|---|
+| `AppConfig` | Menyediakan alamat backend. |
+| Dio | Melakukan HTTP request. |
+| `dioProvider` | Menyediakan object Dio yang sudah dikonfigurasi. |
+| `ProjectsRepository` | Mengelola operasi data Projects; saat ini `getProjects()`. |
+| `projectsRepositoryProvider` | Menyediakan object `ProjectsRepository`. |
+| `projectsProvider` | Mengelola pengambilan daftar Projects secara asynchronous. |
+| `ProjectsPage` | Menampilkan loading, error, atau data kepada pengguna. |
+
+Perbedaan Provider biasa dan `FutureProvider`:
+
+| Jenis | Nilai/state yang dikelola | Contoh pada aplikasi |
+|---|---|---|
+| `Provider<T>` | Nilai sinkron atau dependency, misalnya object yang dibuat saat diminta. Tidak mengelola status loading dari Future. | `Provider<Dio>` dan `Provider<ProjectsRepository>`. |
+| `FutureProvider<T>` | Operasi asynchronous dan status loading, sukses, atau gagal dari Future. | `FutureProvider<List<Project>>`. |
+
+#### Hal yang Sering Membingungkan
+
+1. **Provider bukan object yang dihasilkannya.** `projectsRepositoryProvider` menjelaskan cara menyediakan Repository; nilai hasilnya adalah object `ProjectsRepository`.
+2. **`ref.watch()` memberikan nilai Provider.** Pada `ref.watch(projectsRepositoryProvider)`, hasilnya adalah object Repository, bukan kode Provider.
+3. **Repository yang memanggil `getProjects()`, bukan Provider.** `projectsProvider` memanggil method Repository dan mengelola Future hasil panggilan itu.
+4. **Provider bukan syarat agar API berjalan.** Kode Flutter bisa membuat Dio/Repository langsung dan mengelola state sendiri, walau tanggung jawab halaman bertambah.
+5. **Provider biasa berbeda dari `FutureProvider`.** Provider biasa memasok dependency sinkron; FutureProvider menangani Future beserta state loading/data/error.
+6. **Dio tidak sama dengan Repository.** Dio adalah HTTP client. Repository memakai Dio untuk mengakses endpoint dan mengubah response menjadi model yang dipakai fitur.
 
 ## 9. API Integration
 
