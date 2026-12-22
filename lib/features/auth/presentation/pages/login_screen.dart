@@ -57,7 +57,7 @@ class LoginScreen extends ConsumerWidget {
       // ini proses isi onLogin
       onLogin: (email, password) async {
         // Memanggil proses login pada AuthController.
-        final success = await ref
+        final success = await ref // ref.read(authControllerProvider.notifier ngambil controller (login logout)
             .read(authControllerProvider.notifier) // Ambil AuthController,
             .login(email, password); // lalu minta dia menjalankan proses login menggunakan email dan password tadi.
 
@@ -65,9 +65,7 @@ class LoginScreen extends ConsumerWidget {
         if (!success || !context.mounted) return; // !context.mounted: halaman LoginScreen sudah tidak aktif di widget tree.
 
         // Jika berhasil, buka Dashboard.
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const DashboardPage()), // Artinya halaman LoginScreen digantikan DashboardPage.
-        );
+        ref.invalidate(authSessionProvider);
       },
     );
   }

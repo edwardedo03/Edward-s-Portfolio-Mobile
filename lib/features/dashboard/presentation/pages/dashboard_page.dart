@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:portfolio_mobile/features/auth/presentation/widget/logout_button.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../features/projects//presentation/pages/projects_page.dart';
@@ -16,7 +17,8 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   int _selectedIndex = 0;
 
-  late final List<Widget> _pages = [ // ini bisa dibilang kayak fragment di java android,
+  late final List<Widget> _pages = [
+    // ini bisa dibilang kayak fragment di java android,
     // di dashboard page jadi main activity untuk navbar, atasnya akan ganti sesuai page yang dipilih
     DashboardHomePage(onNavigate: _navigateTo),
     const ProjectsPage(),

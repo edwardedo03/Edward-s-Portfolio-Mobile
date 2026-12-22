@@ -15,6 +15,9 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) { // intinya ini n
 final authControllerProvider = AsyncNotifierProvider<AuthController, void>( // mengatur proses/urutan login logout
   // AsyncNotifierProvider memungkinkan kita membuat controller yang punya beberapa fungsi untuk mengubah state.
   AuthController.new,
+  // Provider ini memberi dua hal:
+  // 1. State yang sedang dikelola Controller.
+  // 2. Object Controller yang memiliki function login() dan logout().
 );
 
 // Memeriksa apakah access token tersedia saat pertama kali dibuka
@@ -63,7 +66,7 @@ class AuthController extends AsyncNotifier<void> { // pengelola proses login log
   // AsyncLoading, AsyncData, dan AsyncError adalah tiga kondisi yang bisa dimiliki oleh sebuah AsyncValue di Riverpod
   // tahu aplikasi sedang berada dalam kondisi apa.
 
-  Future<void> logout() async { // ngasih urutan logout
+  Future<bool> logout() async { // ngasih urutan logout
     state = const AsyncLoading<void>();
 
     try {
@@ -72,8 +75,12 @@ class AuthController extends AsyncNotifier<void> { // pengelola proses login log
       await repository.logout(); // pake function logout
 
       state = const AsyncData<void>(null);
+
+      return true;
     } catch (error, stackTrace) {
       state = AsyncError<void>(error, stackTrace);
+
+      return false;
     }
   }
 }

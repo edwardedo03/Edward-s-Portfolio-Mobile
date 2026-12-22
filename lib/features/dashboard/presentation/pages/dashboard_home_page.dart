@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:portfolio_mobile/features/auth/presentation/widget/logout_button.dart';
 
 import '../../../../app/theme/app_colors.dart';
 
@@ -51,15 +52,73 @@ class DashboardHomePage extends StatelessWidget {
                     ],
                   ),
                 ),
-                CircleAvatar(
-                  radius: 23,
-                  backgroundColor: AppColors.soft,
-                  child: const Text(
-                    'EH',
-                    style: TextStyle(
-                      color: AppColors.primaryDark,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
+                InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    showDialog(
+                      context: context,
+                      builder: (dialogContext) {
+                        return Dialog(
+                          backgroundColor: AppColors.surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(15, 20, 15, 10),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              // Tinggi kartu mengikuti isi
+                              children: [
+                                const CircleAvatar(
+                                  radius: 28,
+                                  backgroundColor: AppColors.soft,
+                                  child: Text(
+                                    'EH',
+                                    style: TextStyle(
+                                      color: AppColors.primaryDark,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 20,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                const Text(
+                                  'Edward Hutauruk',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.foreground,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Admin Panel',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                const Divider(),
+                                const SizedBox(height: 12),
+                                LogoutButton(),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                  child: CircleAvatar(
+                    radius: 23,
+                    backgroundColor: AppColors.soft,
+                    child: const Text(
+                      'EH',
+                      style: TextStyle(
+                        color: AppColors.primaryDark,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                      ),
                     ),
                   ),
                 ),
@@ -261,13 +320,14 @@ class DashboardHomePage extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                          color: AppColors.soft
+                        color: AppColors.soft,
                       ),
                     ),
                   ),
                 ],
               ),
             ),
+            // LogoutButton(),
           ],
         ),
       ),
