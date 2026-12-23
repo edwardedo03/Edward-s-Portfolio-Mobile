@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:portfolio_mobile/core/storage/token_storage.dart';
+import 'package:portfolio_mobile/core/session/session_events.dart';
 
 import '../config/app_config.dart';
 
@@ -13,6 +14,7 @@ final dioProvider = Provider<Dio>((ref) {
   // bikin 1 konfigurasi yang bisa di pake berulang kali
 
   final tokenStorage = ref.watch(tokenStorageProvider);
+  final sessionEvents = ref.watch(sessionEventsProvider);
 
   final dio = Dio(
     // Dio adalah http client untuk ngirim request
@@ -33,6 +35,16 @@ final dioProvider = Provider<Dio>((ref) {
     InterceptorsWrapper(
       // interceptor adalah pemeriksaan yang dilakukan setiap kali Dio akan mengirim request, supaya setiap api ga ditulisin lagi header dan tokennya
       onRequest: (options, handler) async {
+        final isLoginRequest = options.uri.path == '/api/auth/login'; // apakah request yg dikirim adalah login? (ini jawabannya boolean (true or false))
+
+        if (isLoginRequest) { // jika true
+          options.headers.remove('Authorization'); // remove header karena ga butuh token buat login, justru login biar dapet token
+          options.headers.remove('authorization');
+
+          handler.next(options); // "Konfigurasi request sudah selesai, silakan lanjutkan proses pengiriman request."
+          return;
+        }
+
         final token = await tokenStorage
             .readAccessToken(); // Interceptor membaca access token
 
@@ -41,6 +53,22 @@ final dioProvider = Provider<Dio>((ref) {
               'Bearer $token'; // kemudian menambahkan header:
         }
         handler.next(options);
+      },
+      onError: (error, handler) async {
+        final request = error.requestOptions;
+        final authorization = request.headers['Authorization'] ??
+            request.headers['authorization'];
+        final isLoginRequest = request.method.toUpperCase() == 'POST' &&
+            request.uri.path == '/api/auth/login';
+        if (error.response?.statusCode == 401 &&
+            authorization is String &&
+            authorization.startsWith('Bearer ') &&
+            !isLoginRequest) {
+          await sessionEvents.invalidateIfCurrent(
+            authorization.substring('Bearer '.length),
+          );
+        }
+        handler.next(error);
       },
     ),
   );

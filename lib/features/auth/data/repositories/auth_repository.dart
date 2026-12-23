@@ -43,8 +43,36 @@ class AuthRepository {
       );
     }
 
-    // Menyimpan token secara aman.
-    await _tokenStorage.saveAccessToken(token);
+    final expiresInValue = data['expiresIn']; // ambil data expires in (masih mentah)
+    final expiresIn = _parseExpiresIn(expiresInValue); // data expires in udah di parse
+    if (expiresIn == null || expiresIn <= 0) { // ini kalo di return ga ada
+      throw const FormatException('Masa berlaku token tidak valid.');
+    }
+
+    await _tokenStorage.saveSession( // di save dulu
+      token,
+      DateTime.now().add(Duration(seconds: expiresIn)),
+    );
+  }
+
+  int? _parseExpiresIn(Object? value) {
+    if (value is int) return value;
+    if (value is num && value.isFinite && value == value.roundToDouble()) {
+      return value.toInt();
+    }
+    if (value is! String) return null;
+    final match = RegExp(r'^\s*(\d+)\s*([smhd]?)\s*$', caseSensitive: false)
+        .firstMatch(value);
+    if (match == null) return null;
+    final amount = int.tryParse(match.group(1)!);
+    final multiplier = switch (match.group(2)!.toLowerCase()) {
+      'm' => 60,
+      'h' => 3600,
+      'd' => 86400,
+      _ => 1,
+    };
+    if (amount == null || amount > 2147483647 ~/ multiplier) return null;
+    return amount * multiplier;
   }
 
   // Proses logout.

@@ -2,7 +2,7 @@
 
 Aplikasi Flutter internal untuk melihat dan nantinya mengelola konten portfolio Edward. Aplikasi memakai NestJS REST API sebagai perantara ke PostgreSQL melalui Prisma dan ke Supabase Storage untuk file gambar. Website portfolio Next.js memakai backend yang sama untuk menampilkan konten.
 
-> **Status berdasarkan source saat ini:** aplikasi memiliki Login UI, request login, penyimpanan access token, pemeriksaan token saat startup, dan Dio interceptor. Projects juga dapat dibaca dari API. Login belum diverifikasi end-to-end dalam perubahan dokumentasi ini; UI logout, penanganan sesi/token kedaluwarsa, CRUD, upload gambar, Certificates, dan Personal Data belum terhubung sepenuhnya.
+> **Status berdasarkan source saat ini:** aplikasi memiliki login, penyimpanan access token beserta waktu kedaluwarsa, validasi sesi, session expiration guard, global HTTP 401 handling, logout manual, serta CRUD data Projects. Upload gambar, Certificates, dan Personal Data belum terintegrasi penuh. Pengujian runtime belum diklaim berhasil; lihat checklist testing.
 
 ## Daftar Isi
 
@@ -21,6 +21,12 @@ Aplikasi Flutter internal untuk melihat dan nantinya mengelola konten portfolio 
 13. [Running the Application](#13-running-the-application)
 14. [Troubleshooting](#14-troubleshooting)
 15. [Development Status](#15-development-status)
+16. [Current Implementation Guide](#16-current-implementation-guide)
+    - [Architecture dan Riverpod](#161-architecture-dan-riverpod)
+    - [Authentication dan Session Expiration](#162-authentication-dan-session-expiration)
+    - [Global 401 Handling](#163-global-401-handling)
+    - [Projects CRUD](#164-projects-crud)
+    - [API Reference dan Testing](#165-api-reference-dan-testing)
 
 ## 1. Project Overview
 
@@ -56,9 +62,9 @@ Fitur yang direncanakan mencakup login admin, dashboard, pengelolaan Projects, C
 | Dio | HTTP client untuk login dan request Projects | Digunakan |
 | Cached Network Image | Menampilkan thumbnail project dari URL dengan cache | Digunakan |
 | GoRouter | Routing deklaratif | Dependency tercantum, belum dipakai; navigasi sekarang memakai `NavigationBar` dan `IndexedStack` |
-| Flutter Secure Storage | Penyimpanan access token | Dipakai oleh `TokenStorage` |
-| Image Picker | Memilih gambar dari perangkat | Dependency tercantum, belum dipakai |
-| Intl | Format tanggal/angka | Dependency tercantum, belum dipakai; tanggal project diformat manual |
+| Flutter Secure Storage | Penyimpanan access token dan expiry | Dipakai oleh `TokenStorage` |
+| Image Picker | Memilih gambar dari perangkat | Dependency tercantum, belum dipakai; upload gambar belum tersedia |
+| Intl | Format tanggal | Dipakai oleh form Projects untuk menampilkan dan mengirim tanggal |
 
 Daftar package dan versinya didefinisikan di `pubspec.yaml`. Tabel ini membedakan package yang sudah ada di konfigurasi dari package yang sudah benar-benar dipanggil oleh kode aplikasi.
 
@@ -128,7 +134,7 @@ flutter pub get
 
 `flutter pub add` menambahkan package ke `pubspec.yaml` dan melakukan resolusi dependency. `flutter pub get` mengambil/memulihkan dependency yang sudah tercantum dalam manifest; command ini tidak dengan sendirinya menghubungkan package ke fitur UI.
 
-Project saat ini juga mencantumkan `cupertino_icons` dan `flutter_lints`. `flutter_lints` dipakai sebagai konfigurasi lint development. `go_router`, `flutter_secure_storage`, `image_picker`, dan `intl` ada di manifest tetapi belum dipakai oleh source Flutter saat ini; integrasi yang belum ada dijelaskan sebagai pekerjaan lanjutan, bukan fitur aktif.
+Project saat ini juga mencantumkan `cupertino_icons` dan `flutter_lints`. `flutter_lints` dipakai sebagai konfigurasi lint development. `go_router` dan `image_picker` ada di manifest tetapi belum dipakai oleh source Flutter; navigasi memakai `NavigationBar`/`IndexedStack`, sementara pemilihan dan upload gambar belum dibuat.
 
 ## 6. Project Structure
 
@@ -182,7 +188,7 @@ Tema saat ini menetapkan gaya AppBar, card, input, elevated button, dan divider.
 ~~~dart
 MaterialApp(
   theme: AppTheme.light,
-  home: const DashboardPage(),
+  home: const AuthGate(),
 )
 ~~~
 
@@ -217,7 +223,7 @@ Pada perangkat fisik, alamat tersebut bisa bekerja untuk development jika ADB Re
 
 `api_client.dart` menyediakan satu instance Dio melalui `dioProvider`. Konfigurasinya memakai `AppConfig.apiBaseUrl`, timeout connect 10 detik, receive 15 detik, send 15 detik, dan header default `Accept: application/json`.
 
-Timeout membatasi waktu menunggu koneksi, response, dan pengiriman request. Dio juga memiliki interceptor `onRequest` yang membaca access token dan menambahkan header Authorization bila token tersedia; belum ada pemetaan error terpusat atau penanganan interceptor `onError` untuk 401. Pemisahan client dari UI membuat konfigurasi HTTP dan penambahan token digunakan bersama; rincian interceptor ada di [Authentication Architecture](#12-dio-interceptor).
+Timeout membatasi waktu menunggu koneksi, response, dan pengiriman request. Interceptor `onRequest` mengecualikan endpoint login dari Bearer token dan menambahkan token ke request lain bila tersedia. `onError` menangani 401 bertoken secara global, dengan pengecualian login; rincian ada di bagian Authentication dan Global 401 Handling.
 
 ### 8.3 Model
 
@@ -242,9 +248,9 @@ Contoh bentuk response yang sesuai dengan field yang dibaca model:
 
 ### 8.4 Repository
 
-`ProjectsRepository.getProjects()` menjalankan `GET /api/projects` lewat Dio, menganggap body response berupa list JSON, lalu mengubah setiap item menjadi `Project`. Repository menjadi tempat operasi data sehingga UI tidak perlu mengurus path endpoint dan konversi JSON.
+`ProjectsRepository` menjalankan GET, POST, PATCH, dan DELETE lewat Dio, lalu memetakan JSON daftar project menjadi `Project`. Repository menjadi tempat operasi data sehingga UI tidak perlu mengurus path endpoint dan konversi JSON.
 
-Saat ini repository hanya memiliki operasi baca daftar. Operasi detail, create, update, delete, dan upload gambar belum tersedia di Flutter. Jika ditambahkan, operasi tersebut dapat mengikuti repository yang sama dan mengembalikan model atau hasil yang sesuai.
+Operasi detail dan upload gambar belum tersedia pada repository Flutter. Create, update, dan delete sudah digunakan dari form/kartu Projects.
 
 ### 8.5 Provider (Riverpod)
 
@@ -318,7 +324,7 @@ Baris demi baris:
 
 Dengan kata lain, `projectsRepositoryProvider` adalah definisi cara membuat Repository, sedangkan `ProjectsRepository(dio)` adalah object hasilnya. Provider itu sendiri bukan Repository.
 
-Source saat ini hanya mengimplementasikan `getProjects()`. Operasi `createProject()`, `updateProject()`, dan `deleteProject()` belum tersedia di Repository Flutter, meskipun endpoint backend terkait sudah ada.
+Repository Flutter menyediakan `getProjects()`, `createProject()`, `updateProject()`, dan `deleteProject()`. Endpoint detail dan image backend belum dipakai oleh aplikasi.
 
 #### C. `projectsProvider`: mengelola pengambilan data async
 
@@ -551,15 +557,17 @@ Contoh body login yang diterima backend:
 { "email": "admin@example.com", "password": "password" }
 ~~~
 
-Route write yang memakai JWT memerlukan header `Authorization: Bearer <access_token>`. Backend memvalidasi DTO dan mengembalikan status error melalui mekanisme exception NestJS. Pada login, `LoginScreen` memetakan beberapa jenis error Dio menjadi pesan untuk pengguna; interceptor Dio belum memiliki penanganan response 401 terpusat.
+Route write yang memakai JWT memerlukan header `Authorization: Bearer <access_token>`. Backend memvalidasi DTO dan mengembalikan status error melalui mekanisme exception NestJS. Pada login, `LoginScreen` memetakan beberapa jenis error Dio menjadi pesan untuk pengguna; interceptor juga menangani 401 bertoken secara global, kecuali request login.
 
 ## 10. Authentication Architecture
+
+> Alur dan contoh kode pada beberapa subbagian berikut berasal dari versi dokumentasi sebelumnya. Source kini menggunakan expiry timestamp, `SessionExpirationGuard`, `SessionEvents`, dan global 401 handling. Untuk implementasi saat ini, rujuk [Current Implementation Guide](#16-current-implementation-guide).
 
 ### 1. Overview
 
 Dashboard admin berisi tindakan yang mengubah data portfolio. Login dipakai untuk memastikan siapa admin yang meminta perubahan. NestJS menerima kredensial melalui `POST /api/auth/login`, mencari admin berdasarkan email, memeriksa password terhadap hash Argon2, lalu mengembalikan JWT access token jika cocok. Flutter menyimpan token melalui `flutter_secure_storage`; Dio membaca token itu dan menambahkannya pada request yang memerlukan autentikasi.
 
-Kode login Flutter sudah tersedia, tetapi status ketersediaan kode bukan bukti bahwa seluruh alurnya telah diuji end-to-end. Status tiap bagian dijelaskan pada [Implementation Status](#15-implementation-status).
+Kode login dan session handling Flutter sudah tersedia. Status ketersediaan kode bukan bukti bahwa seluruh alurnya telah diuji end-to-end; checklist manual di bagian terkini belum dicentang sebagai hasil test.
 
 ~~~mermaid
 flowchart TD
@@ -574,14 +582,14 @@ flowchart TD
     E -->|menyimpan token| I[TokenStorage]
     I --> J[(Flutter Secure Storage)]
     D -->|hasil dan state| C
-    C -->|pushReplacement aktual| K[DashboardPage]
-    L[AuthGate saat startup] --> M[authSessionProvider]
-    M -->|TokenStorage.hasAccessToken| I
-    M -->|token ada| K
+    C -->|invalidate authSessionProvider| L[AuthGate]
+    L[AuthGate saat startup atau login sukses] --> M[authSessionProvider]
+    M -->|TokenStorage.isSessionValid| I
+    M -->|valid| K[SessionExpirationGuard + DashboardPage]
     M -->|token tidak ada| C
 ~~~
 
-Pada startup, `AuthGate` membaca token tersimpan untuk memilih dashboard atau login. Pada login baru, alur aktual berbeda: sesudah Controller mengembalikan sukses, `LoginScreen` langsung mengganti route dengan `DashboardPage`. Ini tidak meminta `AuthGate` memeriksa ulang sesi saat itu. Token tetap sudah disimpan sehingga pemeriksaan startup berikutnya dapat melihatnya.
+Pada startup, `AuthGate` membaca session tersimpan untuk memilih dashboard atau login. Setelah login baru sukses, `LoginScreen` menginvalidasi `authSessionProvider`; `AuthGate` membaca ulang status dan memilih halaman. Dashboard dibungkus `SessionExpirationGuard`.
 
 | Komponen | Tanggung jawab |
 |---|---|
@@ -932,9 +940,9 @@ Cuplikan menunjukkan struktur aktual dengan isi UI error yang diringkas; file se
 - **AuthGate** memilih halaman awal dari token yang sudah tersimpan saat sesi diperiksa (misalnya startup).
 - **LoginScreen** merespons kredensial yang baru saja berhasil dikirim dan saat ini langsung menavigasi ke Dashboard.
 
-Maka dalam implementasi sekarang, login sukses menggunakan `Navigator.pushReplacement`, bukan invalidasi `authSessionProvider`. Logout juga belum terhubung ke UI. `AuthController.logout()` menghapus token dan mengubah state Controller, tetapi tidak menginvalidasi session provider atau menavigasikan keluar dari Dashboard.
+Pada implementasi saat ini, login sukses menginvalidasi `authSessionProvider`, lalu AuthGate memilih halaman. Logout manual tersedia melalui `LogoutButton`; setelah session dihapus, provider diinvalidasi sehingga AuthGate kembali ke Login.
 
-Pola yang diinginkan agar keputusan halaman terpusat: setelah login sukses, invalidasi `authSessionProvider`; AuthGate membaca token kembali lalu menampilkan Dashboard. Setelah logout, hapus token lalu invalidasi provider yang sama agar AuthGate menampilkan LoginScreen. Pola ini belum digunakan oleh source saat ini dan README tidak menganggapnya sudah selesai.
+Pola aktif memusatkan pemilihan halaman di AuthGate: setelah login/logout atau invalidasi session, provider diperiksa kembali. Guard menangani expiry berbasis waktu, sedangkan event session menangani token yang ditolak backend.
 
 ### 10. Complete Login Flow
 
@@ -1101,15 +1109,15 @@ Status di bawah menyatakan apa yang ditemukan dalam source. “Implemented” be
 | Login UI | Implemented | Form email/password, validasi lokal, show/hide password, loading, dan error message ada. |
 | Login API integration | Implemented | Repository mengirim POST `/api/auth/login`; eksekusi nyata tidak diuji dalam perubahan dokumentasi ini. |
 | JWT storage | Implemented | Access token disimpan/dibaca/dihapus melalui Flutter Secure Storage. |
-| Dio interceptor | Implemented | `onRequest` menambahkan Bearer token bila tersedia. Belum ada `onError` untuk 401. |
+| Dio interceptor | Implemented | `onRequest` menambahkan Bearer token kecuali login; `onError` menangani 401 bertoken dan mengecualikan login. |
 | AuthController | Implemented | `build`, `login`, dan `logout` mengelola state async. |
-| AuthGate | Implemented | Memilih Dashboard/Login berdasarkan keberadaan token dan menyediakan retry untuk error baca sesi. |
-| Logout action di UI | Not implemented | Repository dan Controller punya logout, tetapi tidak ditemukan tombol/UI yang memanggilnya. |
-| Session persistence check | Implemented | AuthGate memeriksa storage saat dibangun; pemeriksaan hanya keberadaan token. |
-| Token expiration handling | Not implemented | Tidak ada validasi expiry lokal, refresh token, atau alur sesi kedaluwarsa yang ditemukan. |
-| HTTP 401 session handling | Not implemented | Tidak ada interceptor error yang menghapus token atau mengarahkan ke login. LoginScreen memetakan 401 login sebagai kredensial salah. |
-| Login-success navigation | Implemented | LoginScreen memakai `Navigator.pushReplacement` langsung ke Dashboard; tidak menginvalidasi `authSessionProvider`. |
-| AuthGate sebagai satu-satunya pengarah halaman | In progress | AuthGate menangani startup, tetapi login langsung menavigasi dan logout belum tersambung. |
+| AuthGate | Implemented | Memilih Dashboard/Login berdasarkan token dan expiry, mendengar invalidasi session. |
+| Logout action di UI | Implemented | LogoutButton meminta konfirmasi lalu menjalankan controller/repository logout. |
+| Session persistence check | Implemented | Token dan timestamp expiry diperiksa; data tidak lengkap atau expired dibersihkan. |
+| Token expiration handling | Implemented | Expiry disimpan sebagai Unix timestamp; guard memakai timer dan pemeriksaan lifecycle. Tidak ada refresh token. |
+| HTTP 401 session handling | Implemented | Interceptor menginvalidasi sesi bertoken yang ditolak; 401 endpoint login dikecualikan. |
+| Login-success navigation | Implemented | LoginScreen menginvalidasi `authSessionProvider`; AuthGate memilih Dashboard setelah session tervalidasi. |
+| AuthGate sebagai pengarah halaman | Implemented | AuthGate menangani startup, login sukses, logout, expiry, dan event invalidasi 401. |
 | Backend login endpoint | Implemented | NestJS memvalidasi email/password; rate limit 5 request per 60 detik; response memuat `accessToken`, `tokenType`, `expiresIn`. |
 | Refresh token | Not implemented | Tidak ditemukan pada response/login flow yang diperiksa. |
 
@@ -1147,17 +1155,17 @@ Tanpa Controller/Riverpod, alurnya dapat lebih mudah dipahami untuk satu form ke
 
 ### 11.2 Projects
 
-Projects adalah satu-satunya fitur yang terhubung ke API di Flutter:
+Projects terhubung ke API di Flutter untuk membaca dan mengelola data:
 
 1. `ProjectsPage` mengamati `projectsProvider`.
 2. Provider meminta `ProjectsRepository.getProjects()`.
-3. Repository memanggil `GET /api/projects` melalui Dio.
+3. Repository memanggil `GET /api/projects` melalui Dio; operasi form juga memakai POST, PATCH, dan DELETE.
 4. Daftar JSON dipetakan menjadi `Project` dan `ProjectImage`.
 5. UI menampilkan loading, error dengan aksi coba lagi, empty state, atau kartu project.
 
 Kartu menampilkan kategori, nama, deskripsi, tanggal mulai, dan thumbnail pertama yang memiliki URL. Thumbnail menggunakan `CachedNetworkImage`, placeholder loading, serta fallback bila image gagal. Tarik untuk refresh memanggil `ref.refresh(projectsProvider.future)`.
 
-Fitur Flutter ini hanya membaca daftar. Form/detail project, create/update/delete, pemilihan gambar, upload dan penghapusan gambar belum ada. Backend memiliki endpoint tersebut, tetapi belum dikonsumsi aplikasi.
+Flutter mendukung daftar dan CRUD metadata project melalui `ProjectFormPage` dan aksi pada kartu. Detail endpoint tersendiri serta pemilihan, upload, dan penghapusan gambar belum diintegrasikan; bagian upload pada form masih placeholder.
 
 ### 11.3 Certificates dan Personal Data
 
@@ -1210,7 +1218,14 @@ Base URL dapat diberikan eksplisit, sesuai `AppConfig`:
 flutter run --dart-define=API_BASE_URL=http://127.0.0.1:3000
 ~~~
 
-Backend perlu berjalan untuk request API. PostgreSQL dan konfigurasi layanan yang dibutuhkan backend juga harus siap agar operasi data server berhasil. Secara default aplikasi langsung menampilkan dashboard; request Projects berjalan ketika tab Projects dibuka.
+Untuk memformat dan menganalisis source:
+
+~~~powershell
+dart format lib
+flutter analyze
+~~~
+
+Backend perlu berjalan untuk request API. PostgreSQL dan konfigurasi layanan yang dibutuhkan backend juga harus siap agar operasi data server berhasil. Saat startup, `AuthGate` memeriksa session tersimpan: session valid membuka Dashboard, selain itu Login. Daftar Projects dimuat ketika tab Projects dibuka.
 
 ## 14. Troubleshooting
 
@@ -1249,14 +1264,149 @@ Status di bawah merujuk pada implementasi yang ditemukan di source Flutter. “B
 | Struktur Flutter dan app entry point | Ada | `main.dart` memasang `ProviderScope`; `PortfolioAdminApp` membuka Dashboard. |
 | UI theme | Ada | Material 3 light theme, palet olive/netral, serta style komponen dasar. |
 | Dashboard dan tab navigation | Ada, sebagian statis | Empat tab memakai `NavigationBar`/`IndexedStack`; angka ringkasan masih `0` statis. |
-| API client/config | Ada, dasar | Dio dan compile-time base URL tersedia; interceptor menambahkan Bearer token bila tersedia, belum menangani response 401. |
+| API client/config | Ada | Dio memakai compile-time base URL, menambahkan Bearer token, mengecualikan login, dan menangani 401 bertoken secara global. |
 | API integration - Projects list | Ada | GET daftar, parsing model, loading/error/empty state, refresh, thumbnail. |
-| Projects CRUD | Belum diimplementasikan di Flutter | Endpoint backend tersedia; UI/repository untuk create/update/delete belum ada. |
+| Projects CRUD | Ada untuk metadata | Daftar, create, edit, dan delete terhubung; project images belum diintegrasikan. |
 | Certificates | Placeholder di Flutter | Backend menyediakan route CRUD dan gambar, belum dikonsumsi Flutter. |
 | Personal Data | Placeholder di Flutter | Backend menyediakan route CRUD, belum dikonsumsi Flutter. |
-| Authentication dan token | Sebagian diimplementasikan | Login UI/API, token storage, AuthGate startup, dan interceptor tersedia; lihat rincian status pada [Implementation Status](#15-implementation-status). |
+| Authentication dan session | Diimplementasikan pada source | Login, expiry timestamp, AuthGate, expiration guard, logout, dan global 401 handling tersedia; belum dinyatakan lulus runtime testing. |
 | Upload/penghapusan gambar | Belum diimplementasikan di Flutter | Backend memiliki route multipart dan delete; package image picker ada di manifest tetapi belum dipakai. |
-| Logout | Sebagian diimplementasikan | Repository dan Controller dapat menghapus token, tetapi belum ada aksi logout di UI atau navigasi kembali ke Login. |
+| Logout | Diimplementasikan pada source | Logout manual memakai konfirmasi; auto logout tidak meminta konfirmasi. Keduanya menghapus seluruh session. |
 | Routing GoRouter | Belum digunakan | Dependency tercantum; navigation aktif memakai `NavigationBar`. |
 
-Urutan lanjutan yang mengikuti fondasi yang ada: lengkapi logout dan penanganan token/session kedaluwarsa; tambahkan repository/provider serta form CRUD Projects; sambungkan upload/hapus gambar; lalu bangun integrasi Certificates dan Personal Data. Setelah request mutasi tersedia, tambahkan validasi input, konfirmasi tindakan destruktif, feedback error/status, dan refresh state yang sesuai.
+Pekerjaan lanjutan yang belum tersedia di Flutter adalah integrasi upload/hapus gambar, Certificates, dan Personal Data. GoRouter juga masih dependency yang belum dipakai. CRUD metadata Projects dan session handling sudah ada pada source.
+
+> Catatan: beberapa uraian arsitektur di bagian sebelumnya menjelaskan tahap awal. Untuk status autentikasi dan Projects CRUD saat ini, gunakan panduan terkini berikut. Bagian tentang upload gambar, Certificates, Personal Data, dan GoRouter yang belum dipakai tetap berlaku.
+
+## 16. Current Implementation Guide
+
+Bagian ini merangkum alur yang cocok dengan source saat ini. Struktur utama tetap feature-based: tiap fitur memiliki presentation dan data layer, sedangkan `core/` menyediakan dependency lintas fitur.
+
+### 16.1 Architecture dan Riverpod
+
+Alur request standar adalah:
+
+~~~mermaid
+flowchart LR
+  UI[UI / Page] --> Controller
+  Controller --> Repository
+  Repository --> Dio
+  Dio --> API[Backend API]
+  Repository --> Model
+  Provider[Riverpod Providers] -. menyediakan dependency dan state .-> UI
+  Provider -.-> Controller
+~~~
+
+- **UI / Presentation** (`features/*/presentation/pages`) menerima input dan menampilkan loading, error, atau hasil. Halaman tidak menyusun HTTP request secara langsung.
+- **Controller** mengatur alur mutasi dan state. `ProjectsController` memanggil repository untuk create/update/delete. `AuthController` mengatur login/logout.
+- **Repository** (`features/*/data/repositories`) memanggil Dio, memilih endpoint/method, serta mengubah response JSON menjadi model bila perlu.
+- **Provider** menghubungkan dependency dan state. `projectsRepositoryProvider` menyediakan repository; `projectsProvider` mengambil daftar sebagai Future; `projectControllerProvider` menyediakan controller mutasi. Untuk auth, `authRepositoryProvider` menyediakan repository, `authControllerProvider` menyediakan notifier/controller, dan `authSessionProvider` memeriksa session.
+- **Model** (`Project`, `ProjectImage`) merepresentasikan data Dart. `fromJson()` membaca key JSON lalu membentuk object bertipe. Misalnya `Project.fromJson(Map<String, dynamic>)` memetakan properti project dan mengonversi elemen `images` menjadi `ProjectImage`.
+- **Core** berisi komponen lintas fitur: `AppConfig`, `dioProvider`, `TokenStorage`, dan `SessionEvents`.
+
+`Provider<T>` menyediakan dependency sinkron, seperti Dio atau repository. `FutureProvider<T>` mengelola hasil asynchronous dan status `AsyncValue<T>`. `AsyncNotifierProvider` memasang sebuah `AsyncNotifier`, yang menyimpan state mutasi dan menyediakan method controller.
+
+Contoh konkret: `ProjectsPage` memakai `ref.watch(projectsProvider)` agar tampilan diperbarui saat status daftar berubah. `_handleSave()` memakai `ref.read(projectControllerProvider.notifier)` untuk memanggil create/update tanpa berlangganan state di callback. `ref.invalidate(projectsProvider)` meminta daftar dihitung ulang sesudah mutasi. Saat login berhasil, `LoginScreen` menginvalidasi `authSessionProvider`, sehingga `AuthGate` mengecek kembali session.
+
+`AsyncValue` memiliki status loading, data, dan error. Di controller, source menetapkan `AsyncLoading`, `AsyncData<void>(null)`, atau `AsyncError`. Di UI, `projectsAsync.when(...)` memilih tampilan untuk status FutureProvider. `Future` merepresentasikan hasil yang datang kemudian; `async` memungkinkan function asynchronous, dan `await` menunggu operasi seperti Dio atau secure storage tanpa memblokir UI.
+
+`ref.watch(provider)` membaca nilai dan berlangganan perubahan. `ref.read(provider)` membaca sekali, biasanya di callback atau saat menjalankan operasi. `ref.read(provider.notifier)` mengambil controller dari notifier provider. `ref.invalidate(provider)` membuang state/provider agar mekanisme Riverpod menghitungnya kembali saat diperlukan.
+
+### 16.2 Authentication dan Session Expiration
+
+#### Login dan penyimpanan token
+
+1. `LoginPage` mengumpulkan email/password. `LoginScreen` meneruskan nilai ke `AuthController.login()`.
+2. Controller memanggil `AuthRepository.login()`.
+3. Repository mengirim `POST /api/auth/login` melalui Dio.
+4. Repository membaca `accessToken` dan `expiresIn`. Parser menerima integer/angka bulat serta string angka atau durasi bersuffix `s`, `m`, `h`, `d` (contoh `900`, `"900"`, `"15m"`). Nilai tidak valid, nol, negatif, atau terlalu besar ditolak dengan `FormatException`.
+5. Expiry dihitung sebagai waktu login ditambah `expiresIn` detik (setelah suffix dikonversi), lalu `TokenStorage.saveSession()` menyimpan token dan expiry.
+6. `LoginScreen` menginvalidasi `authSessionProvider`. `AuthGate` mengarahkan ke Dashboard jika pemeriksaan session mengembalikan `true`.
+
+Flutter Secure Storage dipakai agar token tidak disimpan sebagai preferensi teks biasa. Key `access_token` berisi token; `access_token_expires_at` berisi Unix timestamp milliseconds. Unix timestamp adalah jumlah milliseconds dari epoch UTC; `DateTime.millisecondsSinceEpoch` dan `DateTime.fromMillisecondsSinceEpoch` menyimpan/membacanya secara konsisten. `deleteSession()` menghapus kedua key.
+
+#### Validasi session dan guard
+
+`authSessionProvider` meminta `TokenStorage.isSessionValid()`. Sesi hanya valid bila token tidak kosong, expiry dapat dibaca, dan expiry masih setelah `DateTime.now()`. Jadi keberadaan token saja tidak cukup: token lama tanpa timestamp atau token yang waktunya lewat dibersihkan dan tidak membuka Dashboard.
+
+`SessionExpirationGuard` membungkus Dashboard di `AuthGate`. Guard menjadwalkan timer peringatan dan timer expiry. Satu menit sebelum expiry ia menampilkan dialog **Session Almost Expired** dengan pesan agar perubahan disimpan. Saat expiry tercapai, guard menjalankan logout melalui `AuthController`, menghapus sesi, dan menginvalidasi `authSessionProvider`. Logout otomatis tidak meminta konfirmasi.
+
+Timer bukan sumber validasi tunggal karena proses aplikasi bisa ditangguhkan di background. Guard menggunakan `WidgetsBindingObserver`. Ketika aplikasi kembali dengan `AppLifecycleState.resumed`, guard membaca expiry lagi: jika sudah lewat, logout; jika masih valid, hitung ulang sisa waktu dan jadwalkan timer. Timer dan observer dibersihkan pada `dispose()`.
+
+Logout manual menggunakan `LogoutButton`, menampilkan confirmation dialog, lalu memanggil controller/repository logout. Setelah berhasil, tombol menginvalidasi `authSessionProvider`. `AuthGate` membaca ulang hasil provider dan menampilkan Login.
+
+#### Dio interceptor
+
+`onRequest` berjalan sebelum request dikirim. Ia membaca token dari `TokenStorage`, lalu memasang `Authorization: Bearer <token>` bila token ada. `POST /api/auth/login` dikecualikan dan header Authorization dihapus karena endpoint itu digunakan untuk memperoleh token, bukan memakai token lama.
+
+### 16.3 Global 401 Handling
+
+HTTP **401 Unauthorized** berarti backend tidak menerima autentikasi request, misalnya token tidak berlaku/ditolak. Di `api_client.dart`, `onError` memeriksa 401 secara global. Tidak perlu menambah logout handling di setiap repository.
+
+Request login `POST /api/auth/login` dikecualikan agar password salah tetap menjadi error login biasa. Request yang tidak membawa Bearer token juga tidak memicu penghapusan session.
+
+`SessionEvents` (`core/session/session_events.dart`) menjadi penghubung antara interceptor dan UI auth. Interceptor mengirim token yang ditolak ke `invalidateIfCurrent()`. `SessionEvents` hanya menghapus session jika token tersebut masih sama dengan token di storage, lalu mengirim event stream. `AuthGate` mendengarkan `sessionInvalidationProvider`, menginvalidasi `authSessionProvider`, dan menampilkan pemberitahuan melalui root `ScaffoldMessenger` key. Karena interceptor hanya bergantung ke `SessionEvents`/`TokenStorage` dan tidak memanggil `AuthController` atau `AuthRepository`, dependency Dio tidak membentuk circular dependency dengan provider auth.
+
+Pemeriksaan token juga mencegah race condition: jika request lama memakai token A, lalu pengguna login dan menyimpan token B, 401 dari request A dibandingkan dengan token storage. Karena tidak sama, token B tidak dihapus. Pemanggilan invalidasi yang berjalan bersamaan memakai Future yang sama; setelah sesi dihapus, 401 lain tidak lagi menemukan token cocok untuk dihapus. Request 401 tidak di-retry otomatis.
+
+Root `ScaffoldMessenger` dipasang pada `MaterialApp` melalui `rootMessengerKey`. Dengan begitu pemberitahuan **Session Expired** dapat ditampilkan setelah AuthGate mengganti Dashboard dengan Login, tanpa menggunakan `BuildContext` halaman yang sudah dilepas.
+
+### 16.4 Projects CRUD
+
+#### Read
+
+`ProjectsPage` mengamati `projectsProvider`. Provider memakai `ProjectsRepository.getProjects()`, yang mengirim `GET /api/projects`; repository memetakan setiap object JSON menggunakan `Project.fromJson()` dan `ProjectImage.fromJson()`. Halaman menampilkan loading, pesan error dan tombol retry, empty state, atau daftar kartu. Pull-to-refresh memanggil `ref.refresh(projectsProvider.future)`.
+
+#### Create
+
+Tombol Add Project membuka `ProjectFormPage()` tanpa project. `TextEditingController` membaca teks dari field; `_formKey` dan validator memastikan nama project wajib serta URL yang diisi valid. `_handleSave()` menutup keyboard, memvalidasi form/tanggal, merapikan input, lalu memanggil `ProjectsController.createProject()`. Repository mengirim `POST /api/projects` dengan payload project. Jika sukses, controller menginvalidasi `projectsProvider` agar daftar dimuat ulang dan form ditutup; jika gagal, halaman menampilkan error.
+
+#### Update
+
+Form yang sama dipakai untuk edit dengan `ProjectFormPage(project: project)`. `widget.project` adalah nilai project opsional yang dikirim oleh pemanggil. Jika ada, `initState()` mengisi controller, contohnya `project?.projectName ?? ''`: gunakan nama project bila ada, jika tidak gunakan string kosong. Tanggal awal diparse dengan `DateTime.tryParse()` agar input null/format tidak valid menghasilkan null, bukan exception.
+
+Saat simpan, `widget.project == null` memilih create; jika ada object, form memanggil `updateProject()` dengan `widget.project!.id`. Repository mengirim `PATCH /api/projects/:id`; controller menginvalidasi `projectsProvider` setelah berhasil. TextEditingController dilepas di `dispose()` agar resource/listener controller tidak tertinggal setelah form ditutup.
+
+#### Delete
+
+Kartu project memiliki aksi delete. `_confirmDelete()` membuka `showDialog<bool>()`; nilai boolean membedakan pilihan **Delete** (`true`) dari **Cancel** (`false`), termasuk dialog yang ditutup tanpa konfirmasi. Request tidak dilakukan kecuali hasilnya `true`. Konfirmasi mencegah penghapusan destruktif yang tidak disengaja. Setelah konfirmasi, controller menjalankan `deleteProject(id)` dan repository mengirim `DELETE /api/projects/:id`. Controller mengatur loading/error/success dan menginvalidasi daftar setelah sukses. Kartu menampilkan SnackBar untuk hasil sukses atau error.
+
+Upload gambar belum menjadi bagian CRUD Flutter: bagian gambar pada form masih placeholder, meskipun backend memiliki endpoint image.
+
+### 16.5 API Reference dan Testing
+
+Endpoint di bawah diperiksa pada controller backend; status integrasi menunjukkan pemakaian Flutter aktual.
+
+| Method | Endpoint | Fungsi | Authentication backend | Flutter |
+|---|---|---|---|---|
+| POST | `/api/auth/login` | Login dan memperoleh token | Tidak | Diimplementasikan |
+| GET | `/api/projects` | Daftar project | Tidak | Diimplementasikan |
+| GET | `/api/projects/:id` | Detail project | Tidak | Belum dipakai |
+| POST | `/api/projects` | Membuat project | JWT | Diimplementasikan |
+| PATCH | `/api/projects/:id` | Memperbarui project | JWT | Diimplementasikan |
+| DELETE | `/api/projects/:id` | Menghapus project | JWT | Diimplementasikan |
+| GET | `/api/projects/:id/images` | Daftar gambar project | Tidak | Belum dipakai |
+| POST | `/api/projects/:id/images/upload` | Upload gambar (`multipart/form-data`, field `file`) | JWT | Belum dipakai |
+| DELETE | `/api/projects/:id/images/:imageId` | Hapus gambar project | JWT | Belum dipakai |
+
+Checklist pengujian manual (belum menandakan hasil lulus):
+
+- [ ] Login dengan kredensial benar dan verifikasi token/expiry tersimpan.
+- [ ] Login dengan password salah; pastikan error login tidak menghapus session lain.
+- [ ] Logout manual menghapus token dan expiry lalu kembali ke Login.
+- [ ] Session valid membuka Dashboard; session tanpa expiry/expired membuka Login.
+- [ ] Peringatan muncul satu menit sebelum expiry dan tidak berulang.
+- [ ] Expiry saat app aktif, dibuka ulang, dan resume dari background mengeluarkan pengguna.
+- [ ] Protected request 401 menghapus session dan menampilkan notifikasi sekali.
+- [ ] Request publik tanpa Bearer token tidak menghapus session; login 401 tidak memicu global logout.
+- [ ] Request lama dengan token A tidak menghapus token B; beberapa 401 bersamaan tidak menggandakan invalidasi.
+- [ ] Create, Read, Update, dan Delete Projects serta CRUD setelah login ulang.
+
+Format dan analisis dapat dijalankan dari root:
+
+~~~powershell
+dart format lib
+flutter analyze
+~~~
+
+Environment project menetapkan Dart `^3.13.5` pada `pubspec.yaml`; Flutter SDK yang dicatat pada bagian Development Environment adalah 3.47.6 stable. Hasil command perlu dicatat terpisah setelah benar-benar berhasil dijalankan di environment developer.

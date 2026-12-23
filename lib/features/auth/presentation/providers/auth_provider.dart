@@ -27,7 +27,7 @@ final authSessionProvider = FutureProvider<bool>((ref) async {
   // returnnya nunggu proses selesai dan nghasilin boolean (true or false)
   final tokenStorage = ref.watch(tokenStorageProvider);
 
-  return tokenStorage.hasAccessToken(); // cek punya access token ga
+  return tokenStorage.isSessionValid(); // ambil fungsi cek session masih valid ga
 });
 
 // =====================================================================

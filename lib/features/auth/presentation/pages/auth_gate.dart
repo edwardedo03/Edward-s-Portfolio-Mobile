@@ -5,6 +5,8 @@ import 'package:portfolio_mobile/app/theme/app_colors.dart';
 import 'package:portfolio_mobile/features/auth/presentation/pages/login_screen.dart';
 import 'package:portfolio_mobile/features/auth/presentation/providers/auth_provider.dart';
 import 'package:portfolio_mobile/features/dashboard/presentation/pages/dashboard_page.dart';
+import 'package:portfolio_mobile/features/auth/presentation/pages/session_expiration_guard.dart';
+import 'package:portfolio_mobile/core/session/session_events.dart';
 
 // ngurus saat admin baru saja buka aplikasi
 // intinya ngecek ada token apa ngga
@@ -13,6 +15,18 @@ class AuthGate extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(sessionInvalidationProvider, (previous, next) {
+      if (next.hasValue) {
+        ref.invalidate(authSessionProvider);
+        rootMessengerKey.currentState?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Session Expired: Your session is no longer valid. Please log in again.',
+            ),
+          ),
+        );
+      }
+    });
     final sessionAsync = ref.watch(
       authSessionProvider,
     ); // cek punya access token ga
@@ -53,7 +67,7 @@ class AuthGate extends ConsumerWidget {
       // Hasil pemeriksaan token.
       data: (hasToken) {
         if (hasToken) {
-          return const DashboardPage(); // kalo ada token langsung arahin dashboard
+          return const SessionExpirationGuard(child: DashboardPage());
         }
 
         return const LoginScreen();
