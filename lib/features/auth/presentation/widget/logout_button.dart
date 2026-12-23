@@ -35,9 +35,8 @@ class LogoutButton extends ConsumerWidget {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.foreground,
                         foregroundColor: AppColors.surface,
-                        disabledBackgroundColor: AppColors.foreground.withValues(
-                          alpha: 0.4,
-                        ),
+                        disabledBackgroundColor: AppColors.foreground
+                            .withValues(alpha: 0.4),
                         disabledForegroundColor: Colors.white70,
                       ),
                       child: const Text(

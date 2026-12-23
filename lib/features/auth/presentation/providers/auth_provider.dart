@@ -4,7 +4,8 @@ import 'package:portfolio_mobile/core/network/api_client.dart';
 import 'package:portfolio_mobile/features/auth/data/repositories/auth_repository.dart';
 
 // Menyediakan AuthRepository.
-final authRepositoryProvider = Provider<AuthRepository>((ref) { // intinya ini ngejalanin auth repository dan melengkapinya dengan dio dan token storage
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  // intinya ini ngejalanin auth repository dan melengkapinya dengan dio dan token storage
   final dio = ref.watch(dioProvider);
   final tokenStorage = ref.watch(tokenStorageProvider);
 
@@ -12,7 +13,8 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) { // intinya ini n
 });
 
 // Mengelola state proses authentication.
-final authControllerProvider = AsyncNotifierProvider<AuthController, void>( // mengatur proses/urutan login logout
+final authControllerProvider = AsyncNotifierProvider<AuthController, void>(
+  // mengatur proses/urutan login logout
   // AsyncNotifierProvider memungkinkan kita membuat controller yang punya beberapa fungsi untuk mengubah state.
   AuthController.new,
   // Provider ini memberi dua hal:
@@ -21,7 +23,8 @@ final authControllerProvider = AsyncNotifierProvider<AuthController, void>( // m
 );
 
 // Memeriksa apakah access token tersedia saat pertama kali dibuka
-final authSessionProvider = FutureProvider<bool>((ref) async { // returnnya nunggu proses selesai dan nghasilin boolean (true or false)
+final authSessionProvider = FutureProvider<bool>((ref) async {
+  // returnnya nunggu proses selesai dan nghasilin boolean (true or false)
   final tokenStorage = ref.watch(tokenStorageProvider);
 
   return tokenStorage.hasAccessToken(); // cek punya access token ga
@@ -29,7 +32,8 @@ final authSessionProvider = FutureProvider<bool>((ref) async { // returnnya nung
 
 // =====================================================================
 
-class AuthController extends AsyncNotifier<void> { // pengelola proses login logout
+class AuthController extends AsyncNotifier<void> {
+  // pengelola proses login logout
   // AsyncNotifier untuk =
   // - Menggunakan state.
   // - Menggunakan ref.
@@ -42,12 +46,15 @@ class AuthController extends AsyncNotifier<void> { // pengelola proses login log
     // Belum ada proses yang perlu dijalankan saat inisialisasi.
   }
 
-  Future<bool> login(String email, String password) async { // ngasih urutan login
+  Future<bool> login(String email, String password) async {
+    // ngasih urutan login
     // Menandakan proses login sedang berjalan.
     state = const AsyncLoading<void>();
 
     try {
-      final repository = ref.read(authRepositoryProvider); // ambil auth repository
+      final repository = ref.read(
+        authRepositoryProvider,
+      ); // ambil auth repository
 
       await repository.login(email, password); // pake function login
 
@@ -66,11 +73,14 @@ class AuthController extends AsyncNotifier<void> { // pengelola proses login log
   // AsyncLoading, AsyncData, dan AsyncError adalah tiga kondisi yang bisa dimiliki oleh sebuah AsyncValue di Riverpod
   // tahu aplikasi sedang berada dalam kondisi apa.
 
-  Future<bool> logout() async { // ngasih urutan logout
+  Future<bool> logout() async {
+    // ngasih urutan logout
     state = const AsyncLoading<void>();
 
     try {
-      final repository = ref.read(authRepositoryProvider); // ambil auth repository
+      final repository = ref.read(
+        authRepositoryProvider,
+      ); // ambil auth repository
 
       await repository.logout(); // pake function logout
 

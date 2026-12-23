@@ -1,0 +1,102 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:portfolio_mobile/features/projects/presentation/providers/projects_provider.dart';
+
+final projectControllerProvider = // ini yg menjadi penghubung ke ui depan
+AsyncNotifierProvider<ProjectsController, void>(
+  ProjectsController.new,
+);
+
+class ProjectsController extends AsyncNotifier<void> {
+  // AsyncNotifier membutuhkan implementasi build()
+  @override
+  Future<void> build() async {}
+
+  Future<bool> createProject({
+    // function create project
+    required String projectName,
+    String? category,
+    String? description,
+    String? startDate,
+    String? finishedDate,
+    String? githubRepositoryUrl,
+  }) async {
+    state = const AsyncLoading<void>(); // loading dulu untuk ngasih kabar
+
+    try {
+      final repository = ref.read(projectsRepositoryProvider); // supaya halaman Create Project nantinya bisa mengambil Controller menggunakan
+
+      await repository.createProject(
+        projectName: projectName,
+        category: category,
+        description: description,
+        startDate: startDate,
+        finishedDate: finishedDate,
+        githubRepositoryUrl: githubRepositoryUrl,
+      );
+
+      ref.invalidate(projectsProvider); // Meminta daftar Projects diperbarui.
+
+      state = const AsyncData<void>(null); // success
+
+      return true;
+    } catch (error, stackTrace) {
+      state = AsyncError(error, stackTrace);
+
+      return false;
+    }
+  }
+
+  Future<bool> updateProject({
+    required String id,
+    required String projectName,
+    String? category,
+    String? description,
+    String? startDate,
+    String? finishedDate,
+    String? githubRepositoryUrl,
+  }) async {
+    state = const AsyncLoading<void>();
+
+    try {
+      final repository = ref.read(projectsRepositoryProvider);
+      await repository.updateProject(
+        id: id,
+        projectName: projectName,
+        category: category,
+        description: description,
+        startDate: startDate,
+        finishedDate: finishedDate,
+        githubRepositoryUrl: githubRepositoryUrl,
+      );
+
+      ref.invalidate(projectsProvider);
+
+      state = const AsyncData<void>(null);
+
+      return true;
+    } catch (error, stackTrace) {
+      state = AsyncError(error, stackTrace);
+
+      return false;
+    }
+  }
+
+  Future<bool> deleteProject(String id) async {
+    state = const AsyncLoading<void>();
+
+    try {
+      final repository = ref.read(projectsRepositoryProvider);
+      await repository.deleteProject(id);
+
+      ref.invalidate(projectsProvider);
+
+      state = const AsyncData<void>(null);
+
+      return true;
+    } catch (error, stackTrace) {
+      state = AsyncError(error, stackTrace);
+
+      return false;
+    }
+  }
+}

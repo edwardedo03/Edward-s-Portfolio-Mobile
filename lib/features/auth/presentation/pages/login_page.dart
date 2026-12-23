@@ -83,16 +83,19 @@ class _LoginPageState extends State<LoginPage> {
                               'Welcome back',
                               style: Theme.of(context).textTheme.headlineMedium
                                   ?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.foreground,
-                                letterSpacing: -0.8,
-                              ),
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.foreground,
+                                    letterSpacing: -0.8,
+                                  ),
                             ),
 
                             Text(
                               'Sign in to manage your portfolio and keep everything up to date.',
                               style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(color: AppColors.muted, height: 1.6),
+                                  ?.copyWith(
+                                    color: AppColors.muted,
+                                    height: 1.6,
+                                  ),
                             ),
 
                             const SizedBox(height: 24),

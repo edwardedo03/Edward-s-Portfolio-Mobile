@@ -1,9 +1,12 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:portfolio_mobile/app/theme/app_colors.dart';
+import 'package:portfolio_mobile/features/projects/presentation/pages/project_form_page.dart';
+import 'package:portfolio_mobile/features/projects/presentation/providers/projects_controller.dart';
 import 'package:portfolio_mobile/features/projects/presentation/providers/projects_provider.dart';
 import 'package:portfolio_mobile/features/projects/data/models/project.dart';
 
@@ -16,7 +19,11 @@ class ProjectsPage extends ConsumerWidget {
 
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {},
+        onPressed: () {
+          Navigator.of(context).push(
+            CupertinoPageRoute(builder: (context) => const ProjectFormPage()),
+          );
+        },
         backgroundColor: AppColors.foreground,
         foregroundColor: AppColors.surface,
         elevation: 2,
@@ -176,14 +183,102 @@ class ProjectsPage extends ConsumerWidget {
   }
 }
 
-class _ProjectCard extends StatelessWidget {
+class _ProjectCard extends ConsumerStatefulWidget {
   final Project project;
 
   const _ProjectCard({required this.project});
 
   @override
+  ConsumerState<_ProjectCard> createState() => _ProjectCardState();
+}
+
+class _ProjectCardState extends ConsumerState<_ProjectCard> {
+  bool _isConfirmingDelete = false; // lagi buka dialog confirm mau delete apa ngga
+  bool _isDeleting = false; // lagi deleting (loading delete)
+
+  Project get project => widget.project;
+
+  Future<void> _confirmDelete() async { // fungsi delete project
+    if (_isConfirmingDelete ||
+        _isDeleting ||
+        ref.read(projectControllerProvider).isLoading) {
+      return;
+    }
+
+    setState(() => _isConfirmingDelete = true); // ubah lagi confirming
+    final confirmed = await showDialog<bool>( // ini tampilan dialog confirming delete
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.white,
+        title: const Text(
+          'Delete Project?',
+          style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.error),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              "Project: ${project.projectName ?? 'Untitled Project'}",
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+
+            const SizedBox(height: 6),
+
+            Text(
+              'will be deleted. This action cannot be undone.',
+              style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.error),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: AppColors.foreground),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted) return; // mounted artinya widgetnya masih terpasang/kepake ga, disini artinya !mounted = lagi ga dipake maka return (tutup widgetnya)
+    setState(() => _isConfirmingDelete = false); // set status lagi ga buka dialog
+    if (confirmed != true) return;
+    // di if ini kalo pencet button ga mau hapus langsung tutup dialog
+
+    // kalo mencet mau hapus, otomatis lanjut ke sini
+    setState(() => _isDeleting = true); // kalo jawab hapus, maka
+    final success = await ref
+        .read(projectControllerProvider.notifier) // panggil function controller delete
+        .deleteProject(project.id); // dengan id berikut
+    if (!mounted) return; // disini kalo masih proses delete tapi dah mencet/pindah halaman maka ga lanjut ke code selanjutnya
+
+    setState(() => _isDeleting = false); // set isdeleting jadi false (lagi ga loading delete)
+    final error = ref.read(projectControllerProvider).error; // buat jaga2 aja, kalo success ga berhasil, ada penjelasan error di variabel ini yg bisa di tampilin di snackbar
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success // success nya ada atau ga, kalo ada berhasil, kalo ngga berarti gagal
+              ? 'Project deleted successfully.'
+              : 'Failed to delete project: ${error ?? 'Unknown error'}',
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final project = widget.project;
     final imageUrl = project.thumbnailUrl;
+    final isControllerBusy = ref.watch(projectControllerProvider).isLoading;
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -199,7 +294,7 @@ class _ProjectCard extends StatelessWidget {
         ],
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
@@ -252,32 +347,94 @@ class _ProjectCard extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            project.projectName ?? 'Untitled Project',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              color: AppColors.foreground,
-                              fontWeight: FontWeight.bold,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  project.projectName ?? 'Untitled Project',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    color: AppColors.foreground,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+
+                                const SizedBox(height: 4),
+
+                                Text(
+                                  project.category ?? 'Uncategorized',
+                                  // kalo ga ada category, maka Uncategorized
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.primaryDark,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Icon(Icons.more_vert_rounded, size: 18),
+
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                padding: const EdgeInsets.all(8),
+                                constraints: const BoxConstraints(),
+                                style: const ButtonStyle(
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    CupertinoPageRoute(
+                                      builder: (_) =>
+                                          ProjectFormPage(project: project),
+                                    ),
+                                  );
+                                },
+                                icon: Icon(Icons.edit_outlined, size: 18),
+                              ),
+
+                              IconButton(
+                                padding: const EdgeInsets.all(8),
+                                constraints: const BoxConstraints(),
+                                style: const ButtonStyle(
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed:
+                                    isControllerBusy ||
+                                        _isConfirmingDelete ||
+                                        _isDeleting
+                                    ? null
+                                    : _confirmDelete,
+                                icon: _isDeleting
+                                    ? SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: AppColors.error,
+                                        ),
+                                      )
+                                    : Icon(
+                                        Icons.delete_outline,
+                                        size: 18,
+                                        color: AppColors.error,
+                                      ),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
 
                       const SizedBox(height: 4),
-
-                      Text(
-                        project.category ?? 'Uncategorized',
-                        // kalo ga ada category, maka Uncategorized
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: AppColors.primaryDark,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
 
                       const SizedBox(height: 4),
 
@@ -286,7 +443,7 @@ class _ProjectCard extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 11,
+                          fontSize: 10,
                           height: 1.5,
                           color: AppColors.muted,
                         ),
@@ -294,11 +451,46 @@ class _ProjectCard extends StatelessWidget {
                     ],
                   ),
 
-                  Text(
-                    _formatProjectDate(project.startDate),
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: AppColors.subtle,
+                  SizedBox(
+                    width: double.infinity,
+                    // double.infinity supaya ngikutin width parent
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _formatProjectDate(project.startDate),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: AppColors.subtle,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+
+                        Text(
+                          '-',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: AppColors.subtle,
+                          ),
+                        ),
+
+                        const SizedBox(width: 4),
+
+                        Flexible(
+                          child: Text(
+                            _formatProjectDate(project.finishedDate),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: AppColors.subtle,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -312,7 +504,7 @@ class _ProjectCard extends StatelessWidget {
 
   String _formatProjectDate(String? value) {
     if (value == null || value.isEmpty) {
-      return 'Tanggal belum diisi';
+      return 'No date';
     }
 
     final date = DateTime.tryParse(value);

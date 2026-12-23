@@ -9,7 +9,9 @@ import 'package:portfolio_mobile/features/projects/data/repositories/projects_re
 final projectsRepositoryProvider = Provider<ProjectsRepository>((ref) {
   final dio = ref.watch(dioProvider); // ambil dio
 
-  return ProjectsRepository(dio); // buat dan kembalikan objek project repository dengan menggunakan dio
+  return ProjectsRepository(
+    dio,
+  ); // buat dan kembalikan objek project repository dengan menggunakan dio
 });
 
 // ref adalah alat komunikasi yang diberikan Riverpod kepada Provider.
