@@ -48,7 +48,10 @@ class _SessionExpirationGuardState extends ConsumerState<SessionExpirationGuard>
     if (remaining <= const Duration(minutes: 1)) {
       _showWarning();
     } else {
-      _warningTimer = Timer(remaining - const Duration(minutes: 1), _showWarning);
+      _warningTimer = Timer(
+        remaining - const Duration(minutes: 1),
+        _showWarning,
+      );
     }
     _expiryTimer = Timer(remaining, _expire);
   }
@@ -84,7 +87,9 @@ class _SessionExpirationGuardState extends ConsumerState<SessionExpirationGuard>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Your session has expired. Please log in again.')),
+          const SnackBar(
+            content: Text('Your session has expired. Please log in again.'),
+          ),
         );
       }
     });

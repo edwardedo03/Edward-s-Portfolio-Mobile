@@ -1,16 +1,22 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'package:portfolio_mobile/app/theme/app_colors.dart';
 import 'package:portfolio_mobile/features/projects/data/models/project.dart';
 import 'package:portfolio_mobile/features/projects/presentation/providers/projects_controller.dart';
+import 'package:portfolio_mobile/features/projects/presentation/providers/projects_provider.dart';
 
 class ProjectFormPage extends ConsumerStatefulWidget {
   // ConsumerStatefulWidget adalah versi StatefulWidget yang memungkinkan state-nya mengakses ref dari Riverpod
   const ProjectFormPage({super.key, this.project});
 
-  final Project? project;  // ini penentu post atau update, kalo di isi pas dipanggil maka artinya update
+  final Project? project; // ini penentu post atau update, kalo di isi pas dipanggil maka artinya update
 
   @override
   ConsumerState<ProjectFormPage> createState() => _ProjectFormPageState();
@@ -28,6 +34,8 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
   // Menyimpan tanggal yang dipilih.
   DateTime? _startDate;
   DateTime? _finishedDate;
+  bool _isUploadingImage = false;
+  final Set<String> _deletingImageIds = {};
 
   @override
   void initState() {
@@ -86,7 +94,8 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
   }
 
   // Validasi form dan simpan project.
-  Future<void> _handleSave() async { // untuk post dan update
+  Future<void> _handleSave() async {
+    // untuk post dan update
     FocusScope.of(context)
         .unfocus(); // // Menutup keyboard sebelum proses penyimpanan.
 
@@ -94,7 +103,8 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
       return; // // Memastikan seluruh input yang wajib sudah valid.
     }
 
-    if (_startDate != null && // ini cek tanggal selesai ga boleh sebelum tanggal mulai
+    if (_startDate !=
+            null && // ini cek tanggal selesai ga boleh sebelum tanggal mulai
         _finishedDate != null &&
         _finishedDate!.isBefore(_startDate!)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -105,7 +115,9 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
       return;
     }
 
-    final controller = ref.read(projectControllerProvider.notifier); // ambil fungsi untuk CRUD dari controller
+    final controller = ref.read(
+      projectControllerProvider.notifier,
+    ); // ambil fungsi untuk CRUD dari controller
     final projectName = _projectNameController.text.trim();
     final category = _categoryController.text;
     final description = _descriptionController.text;
@@ -117,7 +129,8 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
         : DateFormat('yyyy-MM-dd').format(_finishedDate!);
     final githubRepositoryUrl = _githubUrlController.text;
     final success = widget.project == null
-        ? await controller.createProject( // fungsi post
+        ? await controller.createProject(
+            // fungsi post
             projectName: projectName,
             category: category,
             description: description,
@@ -125,7 +138,8 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
             finishedDate: finishedDate,
             githubRepositoryUrl: githubRepositoryUrl,
           )
-        : await controller.updateProject( // fungsi update
+        : await controller.updateProject(
+            // fungsi update
             id: widget.project!.id,
             projectName: projectName,
             category: category,
@@ -137,17 +151,258 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
 
     if (!mounted) return;
 
-    if (success) { // jika success either post or update, maka tutup halamannya
+    if (success) {
+      // jika success either post or update, maka tutup halamannya
       Navigator.of(context).pop(true);
     } else {
       final error = ref.read(projectControllerProvider).error;
 
-      ScaffoldMessenger.of(context).showSnackBar( // jika error tampilkan snackbar error (snackbar notifikasi yang dibawah dan popup gitu)
+      ScaffoldMessenger.of(context).showSnackBar(
+        // jika error tampilkan snackbar error (snackbar notifikasi yang dibawah dan popup gitu)
         SnackBar(
           content: Text("Failed to save project: ${error ?? 'Unknown error'}"),
         ),
       );
     }
+  }
+
+  Future<void> _pickAndUploadImage() async {
+    if (widget.project == null ||
+        _isUploadingImage ||
+        _deletingImageIds.isNotEmpty) {
+      return;
+    }
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null || !mounted) return;
+
+    final extension = picked.name.split('.').last.toLowerCase();
+    if (!{'jpg', 'jpeg', 'png', 'webp'}.contains(extension)) {
+      _showMessage('Choose a JPEG, PNG, or WebP image.');
+      return;
+    }
+    final file = File(picked.path);
+    try {
+      if (await file.length() > 5 * 1024 * 1024) {
+        if (mounted) _showMessage('Image must be 5 MiB or smaller.');
+        return;
+      }
+    } catch (error) {
+      if (mounted) _showMessage('Could not read selected image: $error');
+      return;
+    }
+    if (!mounted) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Upload Project Image?'),
+        content: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.file(file, height: 220, fit: BoxFit.cover),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Upload'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isUploadingImage = true);
+    try {
+      await ref
+          .read(projectControllerProvider.notifier)
+          .uploadProjectImage(widget.project!.id, file);
+      if (!mounted) return;
+      ref.invalidate(projectImagesProvider(widget.project!.id));
+      ref.invalidate(projectsProvider);
+      _showMessage('Project image uploaded successfully.');
+    } catch (error) {
+      if (mounted) _showMessage('Image upload failed: ${_errorMessage(error)}');
+    } finally {
+      if (mounted) setState(() => _isUploadingImage = false);
+    }
+  }
+
+  Future<void> _deleteImage(ProjectImage image) async {
+    if (_isUploadingImage || _deletingImageIds.isNotEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Image?'),
+        content: Text(
+          'This image will be removed from ${widget.project!.projectName ?? 'this project'}. This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deletingImageIds.add(image.id));
+    try {
+      await ref
+          .read(projectControllerProvider.notifier)
+          .deleteProjectImage(widget.project!.id, image.id);
+      if (!mounted) return;
+      ref.invalidate(projectImagesProvider(widget.project!.id));
+      ref.invalidate(projectsProvider);
+      _showMessage('Project image deleted successfully.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage('Image deletion failed: ${_errorMessage(error)}');
+      }
+    } finally {
+      if (mounted) setState(() => _deletingImageIds.remove(image.id));
+    }
+  }
+
+  String _errorMessage(Object error) {
+    if (error is DioException) {
+      final data = error.response?.data;
+      if (data is Map && data['message'] != null) {
+        return data['message'].toString();
+      }
+      return error.message ?? 'Please try again.';
+    }
+    return error.toString();
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Widget _buildImagesSection() {
+    final project = widget.project;
+    if (project == null) {
+      return const Text('Save the project first to manage its images.');
+    }
+    final imagesAsync = ref.watch(projectImagesProvider(project.id));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _isUploadingImage || _deletingImageIds.isNotEmpty
+                ? null
+                : _pickAndUploadImage,
+            icon: _isUploadingImage
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.add_photo_alternate_outlined),
+            label: Text(_isUploadingImage ? 'Uploading...' : 'Add Image'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        imagesAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => Column(
+            children: [
+              const Text('Could not load project images.'),
+              TextButton(
+                onPressed: () =>
+                    ref.invalidate(projectImagesProvider(project.id)),
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
+          data: (images) => images.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('No images yet.'),
+                  ),
+                )
+              : Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: images
+                      .map(
+                        (image) => SizedBox(
+                          width: 132,
+                          height: 132,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: image.imageUrl == null
+                                    ? const ColoredBox(
+                                        color: AppColors.soft,
+                                        child: Icon(
+                                          Icons.broken_image_outlined,
+                                        ),
+                                      )
+                                    : CachedNetworkImage(
+                                        imageUrl: image.imageUrl!,
+                                        fit: BoxFit.cover,
+                                        placeholder: (_, _) => const ColoredBox(
+                                          color: AppColors.soft,
+                                          child: Center(
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          ),
+                                        ),
+                                        errorWidget: (_, _, _) =>
+                                            const ColoredBox(
+                                              color: AppColors.soft,
+                                              child: Icon(
+                                                Icons.broken_image_outlined,
+                                              ),
+                                            ),
+                                      ),
+                              ),
+                              Positioned(
+                                top: 4,
+                                right: 4,
+                                child: IconButton.filledTonal(
+                                  tooltip: 'Delete image',
+                                  onPressed:
+                                      _isUploadingImage ||
+                                          _deletingImageIds.isNotEmpty
+                                      ? null
+                                      : () => _deleteImage(image),
+                                  icon: _deletingImageIds.contains(image.id)
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.delete_outline),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -313,55 +568,10 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
 
                 const SizedBox(height: 30),
 
-                // IMAGE PLACEHOLDER
                 _buildSectionTitle('Project Images'),
 
                 const SizedBox(height: 14),
-
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 24,
-                    horizontal: 16,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Column(
-                    children: [
-                      Icon(
-                        Icons.image_outlined,
-                        color: AppColors.primary,
-                        size: 32,
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      Text(
-                        'Image upload',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.foreground,
-                        ),
-                      ),
-
-                      const SizedBox(height: 5),
-
-                      Text(
-                        'Image selection and upload will be '
-                        'available in the next development stage.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 12,
-                          height: 1.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                _buildImagesSection(),
 
                 const SizedBox(height: 32),
 

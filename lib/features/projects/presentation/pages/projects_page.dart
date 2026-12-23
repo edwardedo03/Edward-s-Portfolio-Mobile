@@ -193,12 +193,14 @@ class _ProjectCard extends ConsumerStatefulWidget {
 }
 
 class _ProjectCardState extends ConsumerState<_ProjectCard> {
-  bool _isConfirmingDelete = false; // lagi buka dialog confirm mau delete apa ngga
+  bool _isConfirmingDelete =
+      false; // lagi buka dialog confirm mau delete apa ngga
   bool _isDeleting = false; // lagi deleting (loading delete)
 
   Project get project => widget.project;
 
-  Future<void> _confirmDelete() async { // fungsi delete project
+  Future<void> _confirmDelete() async {
+    // fungsi delete project
     if (_isConfirmingDelete ||
         _isDeleting ||
         ref.read(projectControllerProvider).isLoading) {
@@ -206,7 +208,8 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
     }
 
     setState(() => _isConfirmingDelete = true); // ubah lagi confirming
-    final confirmed = await showDialog<bool>( // ini tampilan dialog confirming delete
+    final confirmed = await showDialog<bool>(
+      // ini tampilan dialog confirming delete
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: Colors.white,
@@ -228,7 +231,10 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
 
             Text(
               'will be deleted. This action cannot be undone.',
-              style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.error),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: AppColors.error,
+              ),
             ),
           ],
         ),
@@ -250,18 +256,24 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
     );
 
     if (!mounted) return; // mounted artinya widgetnya masih terpasang/kepake ga, disini artinya !mounted = lagi ga dipake maka return (tutup widgetnya)
-    setState(() => _isConfirmingDelete = false); // set status lagi ga buka dialog
+    setState(
+      () => _isConfirmingDelete = false,
+    ); // set status lagi ga buka dialog
     if (confirmed != true) return;
     // di if ini kalo pencet button ga mau hapus langsung tutup dialog
 
     // kalo mencet mau hapus, otomatis lanjut ke sini
     setState(() => _isDeleting = true); // kalo jawab hapus, maka
     final success = await ref
-        .read(projectControllerProvider.notifier) // panggil function controller delete
+        .read(
+          projectControllerProvider.notifier,
+        ) // panggil function controller delete
         .deleteProject(project.id); // dengan id berikut
     if (!mounted) return; // disini kalo masih proses delete tapi dah mencet/pindah halaman maka ga lanjut ke code selanjutnya
 
-    setState(() => _isDeleting = false); // set isdeleting jadi false (lagi ga loading delete)
+    setState(
+      () => _isDeleting = false,
+    ); // set isdeleting jadi false (lagi ga loading delete)
     final error = ref.read(projectControllerProvider).error; // buat jaga2 aja, kalo success ga berhasil, ada penjelasan error di variabel ini yg bisa di tampilin di snackbar
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

@@ -21,3 +21,10 @@ final projectsProvider = FutureProvider<List<Project>>((ref) async {
 
   return repository.getProjects(); // sehingga setelah punya objek yang di isi koneksi dio, kita bisa panggil get, dll
 });
+
+final projectImagesProvider = FutureProvider.family<List<ProjectImage>, String>(
+  (ref, projectId) {
+    final repository = ref.watch(projectsRepositoryProvider);
+    return repository.getProjectImages(projectId);
+  },
+);

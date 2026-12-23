@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:portfolio_mobile/features/projects/data/models/project.dart';
 import 'package:portfolio_mobile/features/projects/presentation/providers/projects_provider.dart';
 
 final projectControllerProvider = // ini yg menjadi penghubung ke ui depan
@@ -98,5 +101,17 @@ class ProjectsController extends AsyncNotifier<void> {
 
       return false;
     }
+  }
+
+  Future<ProjectImage> uploadProjectImage(String projectId, File file) {
+    return ref
+        .read(projectsRepositoryProvider)
+        .uploadProjectImage(projectId, file);
+  }
+
+  Future<void> deleteProjectImage(String projectId, String imageId) {
+    return ref
+        .read(projectsRepositoryProvider)
+        .deleteProjectImage(projectId, imageId);
   }
 }

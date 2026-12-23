@@ -43,13 +43,18 @@ class AuthRepository {
       );
     }
 
-    final expiresInValue = data['expiresIn']; // ambil data expires in (masih mentah)
-    final expiresIn = _parseExpiresIn(expiresInValue); // data expires in udah di parse
-    if (expiresIn == null || expiresIn <= 0) { // ini kalo di return ga ada
+    final expiresInValue =
+        data['expiresIn']; // ambil data expires in (masih mentah)
+    final expiresIn = _parseExpiresIn(
+      expiresInValue,
+    ); // data expires in udah di parse
+    if (expiresIn == null || expiresIn <= 0) {
+      // ini kalo di return ga ada
       throw const FormatException('Masa berlaku token tidak valid.');
     }
 
-    await _tokenStorage.saveSession( // di save dulu
+    await _tokenStorage.saveSession(
+      // di save dulu
       token,
       DateTime.now().add(Duration(seconds: expiresIn)),
     );
@@ -61,8 +66,10 @@ class AuthRepository {
       return value.toInt();
     }
     if (value is! String) return null;
-    final match = RegExp(r'^\s*(\d+)\s*([smhd]?)\s*$', caseSensitive: false)
-        .firstMatch(value);
+    final match = RegExp(
+      r'^\s*(\d+)\s*([smhd]?)\s*$',
+      caseSensitive: false,
+    ).firstMatch(value);
     if (match == null) return null;
     final amount = int.tryParse(match.group(1)!);
     final multiplier = switch (match.group(2)!.toLowerCase()) {

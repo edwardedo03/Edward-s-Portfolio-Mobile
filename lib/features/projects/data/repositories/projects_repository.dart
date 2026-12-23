@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 
+import 'dart:io';
+
 import 'package:portfolio_mobile/features/projects/data/models/project.dart';
 
 // gimana app ambil dan kelola data
@@ -76,6 +78,43 @@ class ProjectsRepository {
 
   Future<void> deleteProject(String id) async {
     await _dio.delete('/api/projects/$id');
+  }
+
+  Future<List<ProjectImage>> getProjectImages(String projectId) async {
+    final response = await _dio.get('/api/projects/$projectId/images');
+    return (response.data as List<dynamic>)
+        .map(
+          (image) =>
+              ProjectImage.fromJson(Map<String, dynamic>.from(image as Map)),
+        )
+        .toList();
+  }
+
+  Future<ProjectImage> uploadProjectImage(String projectId, File file) async {
+    final extension = file.path.split('.').last.toLowerCase();
+    final subtype = switch (extension) {
+      'jpg' || 'jpeg' => 'jpeg',
+      'png' => 'png',
+      'webp' => 'webp',
+      _ => throw const FormatException('Unsupported image format.'),
+    };
+    final formData = FormData.fromMap({
+      'file': await MultipartFile.fromFile(
+        file.path,
+        contentType: DioMediaType('image', subtype),
+      ),
+    });
+    final response = await _dio.post(
+      '/api/projects/$projectId/images/upload',
+      data: formData,
+    );
+    return ProjectImage.fromJson(
+      Map<String, dynamic>.from(response.data as Map),
+    );
+  }
+
+  Future<void> deleteProjectImage(String projectId, String imageId) async {
+    await _dio.delete('/api/projects/$projectId/images/$imageId');
   }
 
   String? _normalizeOptionalText(String? value) {

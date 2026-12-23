@@ -9,7 +9,6 @@ import 'theme/app_theme.dart';
 class PortfolioAdminApp extends StatelessWidget {
   const PortfolioAdminApp({super.key});
 
-
   @override
   Widget build(BuildContext context) {
     return MaterialApp(

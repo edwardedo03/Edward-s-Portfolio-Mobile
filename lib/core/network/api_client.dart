@@ -37,7 +37,8 @@ final dioProvider = Provider<Dio>((ref) {
       onRequest: (options, handler) async {
         final isLoginRequest = options.uri.path == '/api/auth/login'; // apakah request yg dikirim adalah login? (ini jawabannya boolean (true or false))
 
-        if (isLoginRequest) { // jika true
+        if (isLoginRequest) {
+          // jika true
           options.headers.remove('Authorization'); // remove header karena ga butuh token buat login, justru login biar dapet token
           options.headers.remove('authorization');
 
@@ -56,9 +57,11 @@ final dioProvider = Provider<Dio>((ref) {
       },
       onError: (error, handler) async {
         final request = error.requestOptions;
-        final authorization = request.headers['Authorization'] ??
+        final authorization =
+            request.headers['Authorization'] ??
             request.headers['authorization'];
-        final isLoginRequest = request.method.toUpperCase() == 'POST' &&
+        final isLoginRequest =
+            request.method.toUpperCase() == 'POST' &&
             request.uri.path == '/api/auth/login';
         if (error.response?.statusCode == 401 &&
             authorization is String &&
