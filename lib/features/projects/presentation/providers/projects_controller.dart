@@ -14,7 +14,7 @@ class ProjectsController extends AsyncNotifier<void> {
   @override
   Future<void> build() async {}
 
-  Future<bool> createProject({
+  Future<Project?> createProject({
     // function create project
     required String projectName,
     String? category,
@@ -28,7 +28,7 @@ class ProjectsController extends AsyncNotifier<void> {
     try {
       final repository = ref.read(projectsRepositoryProvider); // supaya halaman Create Project nantinya bisa mengambil Controller menggunakan
 
-      await repository.createProject(
+      final project = await repository.createProject(
         projectName: projectName,
         category: category,
         description: description,
@@ -41,11 +41,11 @@ class ProjectsController extends AsyncNotifier<void> {
 
       state = const AsyncData<void>(null); // success
 
-      return true;
+      return project;
     } catch (error, stackTrace) {
       state = AsyncError(error, stackTrace);
 
-      return false;
+      return null;
     }
   }
 

@@ -19,10 +19,17 @@ class ProjectsPage extends ConsumerWidget {
 
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          Navigator.of(context).push(
+        onPressed: () async {
+          final saved = await Navigator.of(context).push<bool>(
             CupertinoPageRoute(builder: (context) => const ProjectFormPage()),
           );
+          if (saved == true && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Project and images saved successfully.'),
+              ),
+            );
+          }
         },
         backgroundColor: AppColors.foreground,
         foregroundColor: AppColors.surface,

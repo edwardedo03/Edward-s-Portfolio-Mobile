@@ -28,7 +28,7 @@ class ProjectsRepository {
         .toList();
   }
 
-  Future<void> createProject({
+  Future<Project> createProject({
     // {} di parameter artinya ketika manggil function harus sebutin nama parameternya juga
     required String
     projectName, // required artinya wajib isi ketika panggil function
@@ -38,7 +38,7 @@ class ProjectsRepository {
     String? finishedDate,
     String? githubRepositoryUrl,
   }) async {
-    await _dio.post(
+    final response = await _dio.post(
       // ini post
       '/api/projects', // kemana endpointnya
       data: {
@@ -52,6 +52,12 @@ class ProjectsRepository {
         'githubRepositoryUrl': _normalizeOptionalText(githubRepositoryUrl),
       },
     );
+    if (response.data is! Map || (response.data as Map)['id'] == null) {
+      throw const FormatException(
+        'Project was created, but the response did not include its ID.',
+      );
+    }
+    return Project.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<void> updateProject({

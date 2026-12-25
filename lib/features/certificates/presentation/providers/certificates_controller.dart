@@ -13,15 +13,27 @@ class CertificatesController extends AsyncNotifier<void> {
   @override
   Future<void> build() async {}
 
-  Future<bool> save(Certificate certificate, {required bool isNew}) async {
+  Future<Certificate?> create(Certificate certificate) async {
     state = const AsyncLoading();
     try {
       final repository = ref.read(certificatesRepositoryProvider);
-      if (isNew) {
-        await repository.createCertificate(certificate);
-      } else {
-        await repository.updateCertificate(certificate);
-      }
+      final created = await repository.createCertificate(certificate);
+      ref.invalidate(certificatesProvider);
+      state = const AsyncData(null);
+      return created;
+    } catch (error, stackTrace) {
+      state = AsyncError(error, stackTrace);
+      return null;
+    }
+  }
+
+  Future<bool> save(Certificate certificate, {required bool isNew}) async {
+    if (isNew) return await create(certificate) != null;
+    state = const AsyncLoading();
+    try {
+      await ref
+          .read(certificatesRepositoryProvider)
+          .updateCertificate(certificate);
       ref.invalidate(certificatesProvider);
       state = const AsyncData(null);
       return true;

@@ -29,6 +29,10 @@ class _CertificateFormPageState extends ConsumerState<CertificateFormPage> {
   DateTime? _dateObtained;
   bool _saving = false;
   bool _uploading = false;
+  String? _createdCertificateId;
+  bool _createdWithoutId = false;
+  String? _progress;
+  final List<File> _pendingImages = [];
   final Set<String> _deletingImages = {};
 
   bool get _isEditing => widget.certificate != null;
@@ -64,8 +68,17 @@ class _CertificateFormPageState extends ConsumerState<CertificateFormPage> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate() || _saving) return;
-    setState(() => _saving = true);
+    if (_saving) return;
+    if (_createdCertificateId != null) {
+      await _uploadPendingImages();
+      return;
+    }
+    if (_createdWithoutId) return;
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _progress = _isEditing ? null : 'Creating Certificate...';
+    });
     final certificate = Certificate(
       id: widget.certificate?.id ?? '',
       certificateName: _optional(_nameController.text),
@@ -74,16 +87,41 @@ class _CertificateFormPageState extends ConsumerState<CertificateFormPage> {
       dateObtained: _dateObtained,
       credentialUrl: _optional(_urlController.text),
     );
-    final success = await ref
-        .read(certificatesControllerProvider.notifier)
-        .save(certificate, isNew: !_isEditing);
+    final controller = ref.read(certificatesControllerProvider.notifier);
+    final created = _isEditing ? null : await controller.create(certificate);
+    final success = _isEditing
+        ? await controller.save(certificate, isNew: false)
+        : false;
     if (!mounted) return;
-    setState(() => _saving = false);
+    if (created != null) {
+      _createdCertificateId = created.id;
+      setState(() => _saving = false);
+      if (_pendingImages.isEmpty) {
+        Navigator.of(context).pop(true);
+        return;
+      }
+      await _uploadPendingImages();
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _progress = null;
+    });
     if (success) {
       Navigator.of(context).pop(true);
     } else {
       final error = ref.read(certificatesControllerProvider).error;
-      _message('Could not save certificate: ${_errorText(error)}');
+      if (!_isEditing && error is FormatException) {
+        setState(() => _createdWithoutId = true);
+        ref.invalidate(certificatesProvider);
+        _message(
+          'Certificate was created, but its ID was missing. Return to the list and upload images from Edit.',
+        );
+      } else {
+        _message(
+          'Could not ${_isEditing ? 'update' : 'create'} certificate: ${_errorText(error)}',
+        );
+      }
     }
   }
 
@@ -108,7 +146,32 @@ class _CertificateFormPageState extends ConsumerState<CertificateFormPage> {
   }
 
   Future<void> _pickImage() async {
-    if (!_isEditing || _uploading || _deletingImages.isNotEmpty) return;
+    if (!_isEditing) {
+      if (_saving) return;
+      try {
+        for (final picked in await ImagePicker().pickMultiImage()) {
+          final extension = picked.name.split('.').last.toLowerCase();
+          if (!{'jpg', 'jpeg', 'png', 'webp'}.contains(extension)) {
+            _message('${picked.name}: choose a JPEG, PNG, or WebP image.');
+            continue;
+          }
+          final file = File(picked.path);
+          try {
+            if (await file.length() > 5 * 1024 * 1024) {
+              _message('${picked.name}: image must be 5 MiB or smaller.');
+              continue;
+            }
+            if (mounted) setState(() => _pendingImages.add(file));
+          } catch (error) {
+            _message('Could not read ${picked.name}: $error');
+          }
+        }
+      } catch (error) {
+        if (mounted) _message('Could not open image gallery: $error');
+      }
+      return;
+    }
+    if (_uploading || _deletingImages.isNotEmpty) return;
     XFile? picked;
     try {
       picked = await ImagePicker().pickImage(source: ImageSource.gallery);
@@ -170,6 +233,51 @@ class _CertificateFormPageState extends ConsumerState<CertificateFormPage> {
     }
   }
 
+  Future<void> _uploadPendingImages() async {
+    final id = _createdCertificateId;
+    if (id == null || _saving || _uploading || _pendingImages.isEmpty) {
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _uploading = true;
+    });
+    final failed = <File>[];
+    var uploaded = false;
+    final total = _pendingImages.length;
+    for (var i = 0; i < total; i++) {
+      final file = _pendingImages[i];
+      if (!mounted) return;
+      setState(() => _progress = 'Uploading image ${i + 1} of $total...');
+      try {
+        await ref
+            .read(certificatesControllerProvider.notifier)
+            .uploadImage(id, file);
+        uploaded = true;
+      } catch (_) {
+        failed.add(file);
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _pendingImages
+        ..clear()
+        ..addAll(failed);
+      _progress = null;
+      _uploading = false;
+      _saving = false;
+    });
+    ref.invalidate(certificateImagesProvider(id));
+    if (uploaded) ref.invalidate(certificatesProvider);
+    if (failed.isEmpty) {
+      Navigator.of(context).pop(true);
+    } else {
+      _message(
+        'Certificate created, but ${failed.length} image(s) failed. Retry below or finish and upload in Edit.',
+      );
+    }
+  }
+
   Future<void> _deleteImage(CertificateImage image) async {
     if (_uploading || _deletingImages.isNotEmpty) return;
     final accepted = await showDialog<bool>(
@@ -210,7 +318,79 @@ class _CertificateFormPageState extends ConsumerState<CertificateFormPage> {
   Widget _imagesSection() {
     final certificate = widget.certificate;
     if (certificate == null) {
-      return const Text('Save the certificate first to manage its images.');
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          OutlinedButton.icon(
+            onPressed: _saving ? null : _pickImage,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: const Text('Add Image'),
+          ),
+          const Text('JPEG, PNG, or WebP • up to 5 MiB per image'),
+          if (_progress != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(_progress!),
+            ),
+          if (_createdWithoutId)
+            TextButton(
+              onPressed: _saving
+                  ? null
+                  : () => Navigator.of(context).pop(false),
+              child: const Text('Return to Certificates'),
+            ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: _pendingImages
+                .map(
+                  (file) => SizedBox(
+                    width: 112,
+                    height: 112,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.file(file, fit: BoxFit.cover),
+                        ),
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: IconButton.filledTonal(
+                            tooltip: 'Remove selected image',
+                            onPressed: _saving
+                                ? null
+                                : () => setState(
+                                    () => _pendingImages.remove(file),
+                                  ),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+          if (_createdCertificateId != null && _pendingImages.isNotEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Failed: ${_pendingImages.map((file) => file.uri.pathSegments.last).join(', ')}',
+                ),
+                TextButton(
+                  onPressed: _saving
+                      ? null
+                      : () => Navigator.of(context).pop(false),
+                  child: const Text('Finish and retry later in Edit'),
+                ),
+              ],
+            ),
+        ],
+      );
     }
     final images = ref.watch(certificateImagesProvider(certificate.id));
     return Column(
@@ -395,7 +575,13 @@ class _CertificateFormPageState extends ConsumerState<CertificateFormPage> {
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : Text(_isEditing ? 'Save Changes' : 'Save Certificate'),
+                      : Text(
+                          _createdCertificateId != null
+                              ? 'Retry failed uploads'
+                              : _isEditing
+                              ? 'Save Changes'
+                              : 'Save Certificate',
+                        ),
                 ),
               ),
             ],

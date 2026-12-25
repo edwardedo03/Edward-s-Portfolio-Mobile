@@ -35,6 +35,11 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
   DateTime? _startDate;
   DateTime? _finishedDate;
   bool _isUploadingImage = false;
+  bool _saving = false;
+  String? _createdProjectId;
+  bool _createdWithoutId = false;
+  String? _progress;
+  final List<File> _pendingImages = [];
   final Set<String> _deletingImageIds = {};
 
   @override
@@ -95,6 +100,12 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
 
   // Validasi form dan simpan project.
   Future<void> _handleSave() async {
+    if (_saving) return;
+    if (_createdProjectId != null) {
+      await _uploadPendingImages();
+      return;
+    }
+    if (_createdWithoutId) return;
     // untuk post dan update
     FocusScope.of(context)
         .unfocus(); // // Menutup keyboard sebelum proses penyimpanan.
@@ -128,7 +139,11 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
         ? null
         : DateFormat('yyyy-MM-dd').format(_finishedDate!);
     final githubRepositoryUrl = _githubUrlController.text;
-    final success = widget.project == null
+    setState(() {
+      _saving = true;
+      _progress = widget.project == null ? 'Creating Project...' : null;
+    });
+    final created = widget.project == null
         ? await controller.createProject(
             // fungsi post
             projectName: projectName,
@@ -138,6 +153,9 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
             finishedDate: finishedDate,
             githubRepositoryUrl: githubRepositoryUrl,
           )
+        : null;
+    final updated = widget.project == null
+        ? null
         : await controller.updateProject(
             // fungsi update
             id: widget.project!.id,
@@ -151,22 +169,67 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
 
     if (!mounted) return;
 
-    if (success) {
+    if (created != null) {
+      _createdProjectId = created.id;
+      setState(() => _saving = false);
+      if (_pendingImages.isEmpty) {
+        Navigator.of(context).pop(true);
+        return;
+      }
+      await _uploadPendingImages();
+      return;
+    }
+    if (updated == true) {
       // jika success either post or update, maka tutup halamannya
       Navigator.of(context).pop(true);
     } else {
       final error = ref.read(projectControllerProvider).error;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        // jika error tampilkan snackbar error (snackbar notifikasi yang dibawah dan popup gitu)
-        SnackBar(
-          content: Text("Failed to save project: ${error ?? 'Unknown error'}"),
-        ),
-      );
+      if (widget.project == null && error is FormatException) {
+        setState(() => _createdWithoutId = true);
+        ref.invalidate(projectsProvider);
+        _showMessage(
+          'Project was created, but its ID was missing. Return to the list and upload images from Edit.',
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          // jika error tampilkan snackbar error (snackbar notifikasi yang dibawah dan popup gitu)
+          SnackBar(
+            content: Text(
+              "Failed to save project: ${error ?? 'Unknown error'}",
+            ),
+          ),
+        );
+      }
     }
+    if (mounted) setState(() => _saving = false);
   }
 
   Future<void> _pickAndUploadImage() async {
+    if (widget.project == null) {
+      if (_saving) return;
+      try {
+        for (final picked in await ImagePicker().pickMultiImage()) {
+          final extension = picked.name.split('.').last.toLowerCase();
+          if (!{'jpg', 'jpeg', 'png', 'webp'}.contains(extension)) {
+            _showMessage('${picked.name}: choose a JPEG, PNG, or WebP image.');
+            continue;
+          }
+          final file = File(picked.path);
+          try {
+            if (await file.length() > 5 * 1024 * 1024) {
+              _showMessage('${picked.name}: image must be 5 MiB or smaller.');
+              continue;
+            }
+            if (mounted) setState(() => _pendingImages.add(file));
+          } catch (error) {
+            _showMessage('Could not read ${picked.name}: $error');
+          }
+        }
+      } catch (error) {
+        if (mounted) _showMessage('Could not open image gallery: $error');
+      }
+      return;
+    }
     if (widget.project == null ||
         _isUploadingImage ||
         _deletingImageIds.isNotEmpty) {
@@ -227,6 +290,51 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
       if (mounted) _showMessage('Image upload failed: ${_errorMessage(error)}');
     } finally {
       if (mounted) setState(() => _isUploadingImage = false);
+    }
+  }
+
+  Future<void> _uploadPendingImages() async {
+    final id = _createdProjectId;
+    if (id == null || _saving || _isUploadingImage || _pendingImages.isEmpty) {
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _isUploadingImage = true;
+    });
+    final failed = <File>[];
+    var uploaded = false;
+    final total = _pendingImages.length;
+    for (var i = 0; i < total; i++) {
+      final file = _pendingImages[i];
+      if (!mounted) return;
+      setState(() => _progress = 'Uploading image ${i + 1} of $total...');
+      try {
+        await ref
+            .read(projectControllerProvider.notifier)
+            .uploadProjectImage(id, file);
+        uploaded = true;
+      } catch (_) {
+        failed.add(file);
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _pendingImages
+        ..clear()
+        ..addAll(failed);
+      _progress = null;
+      _isUploadingImage = false;
+      _saving = false;
+    });
+    ref.invalidate(projectImagesProvider(id));
+    if (uploaded) ref.invalidate(projectsProvider);
+    if (failed.isEmpty) {
+      Navigator.of(context).pop(true);
+    } else {
+      _showMessage(
+        'Project created, but ${failed.length} image(s) failed. Retry below or finish and upload in Edit.',
+      );
     }
   }
 
@@ -291,7 +399,79 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
   Widget _buildImagesSection() {
     final project = widget.project;
     if (project == null) {
-      return const Text('Save the project first to manage its images.');
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          OutlinedButton.icon(
+            onPressed: _saving ? null : _pickAndUploadImage,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: const Text('Add Image'),
+          ),
+          const Text('JPEG, PNG, or WebP • up to 5 MiB per image'),
+          if (_progress != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(_progress!),
+            ),
+          if (_createdWithoutId)
+            TextButton(
+              onPressed: _saving
+                  ? null
+                  : () => Navigator.of(context).pop(false),
+              child: const Text('Return to Projects'),
+            ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: _pendingImages
+                .map(
+                  (file) => SizedBox(
+                    width: 112,
+                    height: 112,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.file(file, fit: BoxFit.cover),
+                        ),
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: IconButton.filledTonal(
+                            tooltip: 'Remove selected image',
+                            onPressed: _saving
+                                ? null
+                                : () => setState(
+                                    () => _pendingImages.remove(file),
+                                  ),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+          if (_createdProjectId != null && _pendingImages.isNotEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Failed: ${_pendingImages.map((file) => file.uri.pathSegments.last).join(', ')}',
+                ),
+                TextButton(
+                  onPressed: _saving
+                      ? null
+                      : () => Navigator.of(context).pop(false),
+                  child: const Text('Finish and retry later in Edit'),
+                ),
+              ],
+            ),
+        ],
+      );
     }
     final imagesAsync = ref.watch(projectImagesProvider(project.id));
     return Column(
@@ -409,8 +589,7 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
   Widget build(BuildContext context) {
     final createState = ref.watch(projectControllerProvider);
 
-    final isSaving =
-        createState.isLoading; // awalnya loading dulu, belom berhasil (save)
+    final isSaving = _saving || createState.isLoading;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -606,7 +785,9 @@ class _ProjectFormPageState extends ConsumerState<ProjectFormPage> {
                               Icon(Icons.save_outlined, size: 19),
                               SizedBox(width: 9),
                               Text(
-                                widget.project == null
+                                _createdProjectId != null
+                                    ? 'Retry failed uploads'
+                                    : widget.project == null
                                     ? 'Save Project'
                                     : 'Save Changes',
                                 style: TextStyle(

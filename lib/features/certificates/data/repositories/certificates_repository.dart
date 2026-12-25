@@ -30,6 +30,11 @@ class CertificatesRepository {
       '/api/certificates',
       data: certificate.toJson(),
     );
+    if (response.data is! Map || (response.data as Map)['id'] == null) {
+      throw const FormatException(
+        'Certificate was created, but the response did not include its ID.',
+      );
+    }
     return Certificate.fromJson(
       Map<String, dynamic>.from(response.data as Map),
     );
